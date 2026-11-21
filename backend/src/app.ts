@@ -21,11 +21,16 @@ import {
   registerFinancialDreRoutes,
   createFinancialDreService,
   createPrismaFinancialDreRepository,
+  registerCockpitRoutes,
+  createCockpitService,
+  createPrismaCockpitRepository,
   type FinancialOperationalService,
   type FinancialOperationalRepository,
   type FinancialSyncOrchestrator,
   type FinancialDreService,
   type FinancialDreRepository,
+  type CockpitService,
+  type CockpitRepository,
 } from "./modules/financial/index.js";
 import type { PrismaClient } from "@prisma/client";
 
@@ -41,6 +46,8 @@ export interface BuildAppOptions {
   financialRepository?: FinancialOperationalRepository;
   financialDreService?: FinancialDreService;
   financialDreRepository?: FinancialDreRepository;
+  cockpitService?: CockpitService;
+  cockpitRepository?: CockpitRepository;
   prisma?: PrismaClient;
 }
 
@@ -108,6 +115,15 @@ export async function buildApp(
       options.biRepository,
     );
     registerFinancialDreRoutes(app, createFinancialDreService(dreRepo), options.prisma);
+  }
+
+  if (options.cockpitService) {
+    registerCockpitRoutes(app, options.cockpitService);
+  } else if (options.cockpitRepository) {
+    registerCockpitRoutes(app, createCockpitService(options.cockpitRepository));
+  } else if (options.prisma) {
+    const cockpitRepo = createPrismaCockpitRepository(options.prisma);
+    registerCockpitRoutes(app, createCockpitService(cockpitRepo));
   }
 
   app.get("/health/database", async (_request, reply) => {

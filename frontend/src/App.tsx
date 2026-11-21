@@ -37,6 +37,7 @@ import { ProfitabilityView } from "./components/ProfitabilityView";
 import { DecisionsView } from "./components/DecisionsView";
 import { InventoryWindowSelector } from "./components/InventoryWindowSelector";
 import { FinancialView } from "./components/financial/FinancialView";
+import { CockpitView } from "./components/cockpit/CockpitView";
 import {
   fetchMonthlyOperationalBreakEven,
   type MonthlyOperationalBreakEvenDto,
@@ -63,7 +64,7 @@ import {
 
 export function App() {
   const [activeNav, setActiveNav] = useState<
-    "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial"
+    "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial" | "cockpit"
   >("commercial");
   const [periodMode, setPeriodMode] = useState<PeriodMode>("range");
   const [dataRange, setDataRange] = useState<BiDataRangeResult | null>(null);
@@ -533,7 +534,7 @@ export function App() {
   };
 
   const handleSelectNav = (
-    nav: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial",
+    nav: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial" | "cockpit",
   ) => {
     setActiveNav(nav);
     if (nav === "products") {
@@ -885,7 +886,9 @@ export function App() {
       onSyncSuccess={handleSyncSuccess}
     >
       <main className="tp-dashboard-main">
-        {activeNav === "financial" ? (
+        {activeNav === "cockpit" ? (
+          <CockpitView />
+        ) : activeNav === "financial" ? (
           <FinancialView
             onSyncSuccessGlobal={handleSyncSuccess}
             minDate={dataRange?.firstRealizedDate}

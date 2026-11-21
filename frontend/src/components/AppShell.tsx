@@ -10,6 +10,7 @@ import {
   TrendingUp,
   SlidersHorizontal,
   CircleDollarSign,
+  Gauge,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -20,9 +21,9 @@ export const SIDEBAR_COLLAPSED_KEY = "tagpulse.sidebar.collapsed";
 
 interface AppShellProps {
   children: ReactNode;
-  activeNav?: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial";
+  activeNav?: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial" | "cockpit";
   onSelectNav?: (
-    nav: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial",
+    nav: "commercial" | "products" | "inventory" | "profitability" | "decisions" | "financial" | "cockpit",
   ) => void;
   onSyncSuccess?: () => void;
 }
@@ -259,6 +260,23 @@ export function AppShell({
                 >
                   <SlidersHorizontal size={17} className="tp-nav-icon" />
                   <span className="tp-nav-text">Decisões</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={`tp-nav-item ${activeNav === "cockpit" ? "is-active" : ""}`}
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    onSelectNav?.("cockpit");
+                    scrollToSection("topo");
+                  }}
+                  aria-label="Cockpit Financeiro"
+                  title={isCollapsed ? "Cockpit Financeiro" : undefined}
+                  data-tooltip="Cockpit Financeiro"
+                >
+                  <Gauge size={17} className="tp-nav-icon" />
+                  <span className="tp-nav-text">Cockpit Financeiro</span>
                 </button>
               </li>
               <li>

@@ -894,3 +894,60 @@ model HistoricalSourceIdentity {
   @@index([importBatchId])
   @@map("historical_source_identities")
 }
+
+model FinancialAccountBalance {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String   @map("name")
+  accountType   String   @default("CHECKING") @map("account_type")
+  balance       Decimal  @map("balance") @db.Decimal(14, 2)
+  referenceDate DateTime @map("reference_date") @db.Date
+  notes         String?  @map("notes")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([name, referenceDate])
+  @@map("financial_account_balances")
+}
+
+model ManualReceivable {
+  id          String   @id @default(uuid()) @db.Uuid
+  description String   @map("description")
+  source      String   @default("MANUAL") @map("source")
+  amount      Decimal  @map("amount") @db.Decimal(14, 2)
+  dueDate     DateTime @map("due_date") @db.Date
+  status      String   @default("OPEN") @map("status")
+  confidence  String   @default("EXPECTED") @map("confidence")
+  notes       String?  @map("notes")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([dueDate, status])
+  @@map("manual_receivables")
+}
+
+model ManualPayable {
+  id          String   @id @default(uuid()) @db.Uuid
+  description String   @map("description")
+  category    String   @default("OTHER") @map("category")
+  amount      Decimal  @map("amount") @db.Decimal(14, 2)
+  dueDate     DateTime @map("due_date") @db.Date
+  status      String   @default("OPEN") @map("status")
+  confidence  String   @default("EXPECTED") @map("confidence")
+  notes       String?  @map("notes")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([dueDate, status])
+  @@map("manual_payables")
+}
+
+model FinancialCockpitSettings {
+  id                       String   @id @default("default") @map("id")
+  minimumReserve           Decimal  @default(50000.00) @map("minimum_reserve") @db.Decimal(14, 2)
+  projectionHorizonMonths  Int      @default(6) @map("projection_horizon_months")
+  defaultFixedCostEstimate Decimal  @default(0.00) @map("default_fixed_cost_estimate") @db.Decimal(14, 2)
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@map("financial_cockpit_settings")
+}

@@ -19,3 +19,4 @@ export * from "./financial-dre-calculator.js";
 export * from "./financial-dre-repository.js";
 export * from "./financial-dre-service.js";
 export * from "./financial-dre-routes.js";
+export * from "./cockpit/index.js";
