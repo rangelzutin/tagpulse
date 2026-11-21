@@ -18,6 +18,9 @@ export function CockpitProjectedFlowTab({
   projectedFlow,
   minimumReserve,
 }: CockpitProjectedFlowTabProps) {
+  const flow = Array.isArray(projectedFlow) ? projectedFlow : [];
+  const reserve = Number(minimumReserve || 50000);
+
   return (
     <div className="tp-cockpit-tab-content">
       <div className="tp-table-container-card">
@@ -31,7 +34,7 @@ export function CockpitProjectedFlowTab({
           </div>
           <div className="tp-card-header-badge">
             <ShieldCheck size={14} className="tp-text-indigo" />
-            <span>Reserva Mínima: {formatCurrency(minimumReserve)}</span>
+            <span>Reserva Mínima: {formatCurrency(reserve)}</span>
           </div>
         </div>
 
@@ -63,90 +66,103 @@ export function CockpitProjectedFlowTab({
               </tr>
             </thead>
             <tbody>
-              {projectedFlow.map((row) => {
-                const statusBadge = row.isNegativeBalance ? (
-                  <span className="tp-badge tp-badge-danger" title="Caixa negativo previsto!">
-                    <AlertCircle size={12} />
-                    <span>Negativo</span>
-                  </span>
-                ) : row.isBelowReserve ? (
-                  <span
-                    className="tp-badge tp-badge-warning"
-                    title="Abaixo da reserva mínima de segurança"
-                  >
-                    <AlertTriangle size={12} />
-                    <span>&lt; Reserva</span>
-                  </span>
-                ) : (
-                  <span className="tp-badge tp-badge-success" title="Saldo preserva a reserva">
-                    <CheckCircle2 size={12} />
-                    <span>Normal</span>
-                  </span>
-                );
+              {flow.length === 0 ? (
+                <tr>
+                  <td colSpan={14} className="tp-text-center tp-text-muted" style={{ padding: "24px" }}>
+                    Nenhum fluxo projetado encontrado para o horizonte selecionado.
+                  </td>
+                </tr>
+              ) : (
+                flow.map((row, idx) => {
+                  const isNeg = Boolean(row.isNegative ?? row.isNegativeBalance);
+                  const isBelow = Boolean(row.isBelowReserve);
+                  const net = Number(row.netFlow ?? row.netCashFlow ?? 0);
+                  const safeCap = Number(row.monthlySafeCapacity ?? row.safeInvestmentCapacity ?? 0);
 
-                return (
-                  <tr
-                    key={row.monthKey}
-                    className={`tp-tr-flow ${
-                      row.isNegativeBalance
-                        ? "tp-row-danger"
-                        : row.isBelowReserve
-                        ? "tp-row-warning"
-                        : ""
-                    }`}
-                  >
-                    <td className="tp-td-left tp-fw-semibold">{row.monthLabel}</td>
-                    <td className="tp-td-right">{formatCurrency(row.initialBalance)}</td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.automaticInflows)}
-                    </td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.manualInflows)}
-                    </td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.estimatedInflows)}
-                    </td>
-                    <td className="tp-td-right tp-fw-semibold tp-text-emerald">
-                      {formatCurrency(row.totalInflows)}
-                    </td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.automaticOutflows)}
-                    </td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.manualOutflows)}
-                    </td>
-                    <td className="tp-td-right tp-text-muted">
-                      {formatCurrency(row.estimatedOutflows)}
-                    </td>
-                    <td className="tp-td-right tp-fw-semibold tp-text-rose">
-                      {formatCurrency(row.totalOutflows)}
-                    </td>
-                    <td
-                      className={`tp-td-right tp-fw-semibold ${
-                        row.netFlow >= 0 ? "tp-text-emerald" : "tp-text-rose"
+                  const statusBadge = isNeg ? (
+                    <span className="tp-badge tp-badge-danger" title="Caixa negativo previsto!">
+                      <AlertCircle size={12} />
+                      <span>Negativo</span>
+                    </span>
+                  ) : isBelow ? (
+                    <span
+                      className="tp-badge tp-badge-warning"
+                      title="Abaixo da reserva mínima de segurança"
+                    >
+                      <AlertTriangle size={12} />
+                      <span>&lt; Reserva</span>
+                    </span>
+                  ) : (
+                    <span className="tp-badge tp-badge-success" title="Saldo preserva a reserva">
+                      <CheckCircle2 size={12} />
+                      <span>Normal</span>
+                    </span>
+                  );
+
+                  return (
+                    <tr
+                      key={row.monthKey || row.month || String(idx)}
+                      className={`tp-tr-flow ${
+                        isNeg
+                          ? "tp-row-danger"
+                          : isBelow
+                          ? "tp-row-warning"
+                          : ""
                       }`}
                     >
-                      {row.netFlow > 0 ? "+" : ""}
-                      {formatCurrency(row.netFlow)}
-                    </td>
-                    <td
-                      className={`tp-td-right tp-fw-bold ${
-                        row.isNegativeBalance
-                          ? "tp-text-danger"
-                          : row.isBelowReserve
-                          ? "tp-text-warning"
-                          : "tp-text-blue"
-                      }`}
-                    >
-                      {formatCurrency(row.finalBalance)}
-                    </td>
-                    <td className="tp-td-right tp-text-emerald tp-fw-semibold">
-                      {formatCurrency(row.monthlySafeCapacity)}
-                    </td>
-                    <td className="tp-td-center">{statusBadge}</td>
-                  </tr>
-                );
-              })}
+                      <td className="tp-td-left tp-fw-semibold">{row.monthLabel || row.month}</td>
+                      <td className="tp-td-right">{formatCurrency(Number(row.initialBalance || 0))}</td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.automaticInflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.manualInflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.estimatedInflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-fw-semibold tp-text-emerald">
+                        {formatCurrency(Number(row.totalInflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.automaticOutflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.manualOutflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-muted">
+                        {formatCurrency(Number(row.estimatedOutflows || 0))}
+                      </td>
+                      <td className="tp-td-right tp-fw-semibold tp-text-rose">
+                        {formatCurrency(Number(row.totalOutflows || 0))}
+                      </td>
+                      <td
+                        className={`tp-td-right tp-fw-semibold ${
+                          net >= 0 ? "tp-text-emerald" : "tp-text-rose"
+                        }`}
+                      >
+                        {net > 0 ? "+" : ""}
+                        {formatCurrency(net)}
+                      </td>
+                      <td
+                        className={`tp-td-right tp-fw-bold ${
+                          isNeg
+                            ? "tp-text-danger"
+                            : isBelow
+                            ? "tp-text-warning"
+                            : "tp-text-blue"
+                        }`}
+                      >
+                        {formatCurrency(Number(row.finalBalance || 0))}
+                      </td>
+                      <td className="tp-td-right tp-text-emerald tp-fw-semibold">
+                        {formatCurrency(safeCap)}
+                      </td>
+                      <td className="tp-td-center">{statusBadge}</td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

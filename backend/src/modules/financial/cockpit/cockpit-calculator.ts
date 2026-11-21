@@ -463,18 +463,30 @@ export function simulateInvestment(
     riskLevel = "ATTENTION";
   }
 
+  const mappedNewFlow = newFlow.map((f) => ({
+    ...f,
+    monthKey: f.month,
+    netFlow: f.netCashFlow,
+    monthlySafeCapacity: f.safeInvestmentCapacity,
+    isNegativeBalance: f.isNegative,
+  }));
+
   return {
     investmentAmount: round2(input.amount),
     investmentDate: input.date,
     investmentType: input.type,
+    input,
     currentMinProjectedBalance: round2(currentMin),
     newMinProjectedBalance: round2(newMin),
     currentSafeCapacity: round2(currentSafe),
+    currentSafeInvestmentCapacity: round2(currentSafe),
     newSafeCapacity: round2(newSafe),
+    newSafeInvestmentCapacity: round2(newSafe),
     mostCriticalMonth,
     reservePreserved,
     riskLevel,
-    newProjectedFlow: newFlow,
+    newProjectedFlow: mappedNewFlow,
+    recalculatedFlow: mappedNewFlow,
   };
 }
 

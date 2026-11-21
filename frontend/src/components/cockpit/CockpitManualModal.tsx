@@ -43,7 +43,7 @@ interface CockpitManualModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  settings: FinancialCockpitSettings;
+  settings?: FinancialCockpitSettings | null;
   lastManualUpdateAt: string | null;
 }
 
@@ -85,12 +85,14 @@ export function CockpitManualModal({
   const [payablesList, setPayablesList] = useState<ManualPayable[]>([]);
 
   // Settings State
-  const [minReserve, setMinReserve] = useState(String(initialSettings.minimumReserve));
+  const [minReserve, setMinReserve] = useState(
+    String(initialSettings?.minimumReserve ?? 50000),
+  );
   const [defFixedCost, setDefFixedCost] = useState(
-    String(initialSettings.defaultFixedCostEstimate),
+    String(initialSettings?.defaultFixedCostEstimate ?? 0),
   );
   const [horizonMonths, setHorizonMonths] = useState(
-    initialSettings.projectionHorizonMonths || 6,
+    initialSettings?.projectionHorizonMonths || 6,
   );
 
   const [isLoading, setIsLoading] = useState(false);

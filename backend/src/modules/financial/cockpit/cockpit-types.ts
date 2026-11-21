@@ -112,6 +112,7 @@ export interface UpdateCockpitSettingsInput {
 
 export interface MonthlyProjectedFlow {
   month: string; // "YYYY-MM"
+  monthKey?: string | undefined; // alias
   monthLabel: string; // e.g. "Nov/2026"
   initialBalance: number;
   automaticInflows: number;
@@ -123,17 +124,23 @@ export interface MonthlyProjectedFlow {
   estimatedOutflows: number;
   totalOutflows: number;
   netCashFlow: number;
+  netFlow?: number | undefined; // alias
   finalBalance: number;
   safeInvestmentCapacity: number;
+  monthlySafeCapacity?: number | undefined; // alias
   isBelowReserve: boolean;
   isNegative: boolean;
+  isNegativeBalance?: boolean | undefined; // alias
 }
 
 export interface CockpitAlert {
   id: string;
   type: "INFO" | "WARNING" | "DANGER";
+  severity?: "INFO" | "WARNING" | "DANGER" | undefined; // alias
+  title?: string | undefined;
   message: string;
-  month?: string;
+  month?: string | undefined;
+  monthKey?: string | undefined; // alias
 }
 
 export interface InflowsByOrigin {
@@ -141,6 +148,7 @@ export interface InflowsByOrigin {
   card: number;
   manual: number;
   other: number;
+  total?: number | undefined;
 }
 
 export interface OutflowsByCategory {
@@ -149,6 +157,35 @@ export interface OutflowsByCategory {
   taxes: number;
   loans: number;
   other: number;
+  total?: number | undefined;
+}
+
+export interface CockpitKpisDto {
+  availableCash: number;
+  totalReceivables: number;
+  automaticReceivables: number;
+  manualReceivables: number;
+  totalPayables: number;
+  automaticPayables: number;
+  manualPayables: number;
+  projectedBalance30Days: number;
+  minProjectedBalance: number;
+  minProjectedBalanceMonth: string;
+  minimumReserve: number;
+  safeInvestmentCapacity: number;
+  highestPressureMonth: string;
+  highestPressureMonthNetFlow: number;
+}
+
+export interface CockpitCapacityTiersDto {
+  safeCapacity: number;
+  moderateCapacity: number;
+  theoreticalMaxCapacity: number;
+}
+
+export interface CockpitCompositionDto {
+  inflowsByOrigin: InflowsByOrigin;
+  outflowsByCategory: OutflowsByCategory;
 }
 
 export interface CockpitOverviewDto {
@@ -162,7 +199,7 @@ export interface CockpitOverviewDto {
   projectedBalance30Days: number;
   minProjectedBalance: number;
   minProjectedBalanceMonth: string;
-  minProjectedBalanceDate?: string;
+  minProjectedBalanceDate?: string | undefined;
   minimumReserve: number;
   safeInvestmentCapacity: number;
   moderateInvestmentCapacity: number;
@@ -170,6 +207,10 @@ export interface CockpitOverviewDto {
   mostCriticalMonth: string;
   mostCriticalMonthBalance: number;
   lastManualUpdate: string | null;
+  lastManualUpdateAt?: string | null | undefined;
+  kpis?: CockpitKpisDto | undefined;
+  capacityTiers?: CockpitCapacityTiersDto | undefined;
+  composition?: CockpitCompositionDto | undefined;
   inflowsByOrigin: InflowsByOrigin;
   outflowsByCategory: OutflowsByCategory;
   alerts: CockpitAlert[];
@@ -188,12 +229,16 @@ export interface SimulationResultDto {
   investmentAmount: number;
   investmentDate: string;
   investmentType: InvestmentType;
+  input?: SimulationInput | undefined;
   currentMinProjectedBalance: number;
   newMinProjectedBalance: number;
   currentSafeCapacity: number;
+  currentSafeInvestmentCapacity?: number | undefined; // alias
   newSafeCapacity: number;
+  newSafeInvestmentCapacity?: number | undefined; // alias
   mostCriticalMonth: string;
   reservePreserved: boolean;
   riskLevel: SimulationRiskLevel;
   newProjectedFlow: MonthlyProjectedFlow[];
+  recalculatedFlow?: MonthlyProjectedFlow[] | undefined; // alias
 }

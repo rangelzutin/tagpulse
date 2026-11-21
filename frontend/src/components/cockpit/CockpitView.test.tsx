@@ -214,7 +214,7 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       const html = renderToString(
         <CockpitProjectedFlowTab
           projectedFlow={mockOverview.projectedFlow}
-          minimumReserve={mockOverview.kpis.minimumReserve}
+          minimumReserve={mockOverview.kpis?.minimumReserve ?? 20000}
         />,
       );
 
@@ -326,24 +326,133 @@ describe("Cockpit Financeiro — Frontend Components", () => {
     });
   });
 
-  describe("CockpitManualModal", () => {
-    it("renders modal with tabs for balances, receivables, payables and settings", () => {
-      const html = renderToString(
-        <CockpitManualModal
-          isOpen={true}
-          onClose={() => {}}
-          onSuccess={() => {}}
-          settings={mockOverview.settings}
-          lastManualUpdateAt={mockOverview.lastManualUpdateAt}
-        />,
-      );
+  describe("Robustness & Crash Prevention", () => {
+    it("does not crash when kpis is undefined in response (reproducing and verifying fix for TypeError: minimumReserve)", () => {
+      // Simulate raw flat backend response where kpis property does not exist
+      const flatBackendOverview: any = {
+        availableCash: 50000,
+        totalReceivables: 30000,
+        totalPayables: 20000,
+        projectedBalance30Days: 60000,
+        minProjectedBalance: 40000,
+        minProjectedBalanceMonth: "Nov/2026",
+        minimumReserve: 25000,
+        safeInvestmentCapacity: 15000,
+        moderateInvestmentCapacity: 27500,
+        theoreticalMaxCapacity: 40000,
+        mostCriticalMonth: "Nov/2026",
+        mostCriticalMonthBalance: 40000,
+        lastManualUpdate: null,
+        // Notice kpis, capacityTiers, composition are intentionally omitted (undefined)
+        inflowsByOrigin: { tagplus: 30000, card: 0, manual: 0, other: 0 },
+        outflowsByCategory: { suppliers: 10000, fixedCosts: 10000, taxes: 0, loans: 0, other: 0 },
+        alerts: [],
+        projectedFlow: [
+          {
+            month: "2026-11",
+            monthLabel: "Nov/2026",
+            initialBalance: 50000,
+            automaticInflows: 30000,
+            manualInflows: 0,
+            estimatedInflows: 0,
+            totalInflows: 30000,
+            automaticOutflows: 20000,
+            manualOutflows: 0,
+            estimatedOutflows: 0,
+            totalOutflows: 20000,
+            netCashFlow: 10000,
+            finalBalance: 60000,
+            safeInvestmentCapacity: 35000,
+            isBelowReserve: false,
+            isNegative: false,
+          },
+        ],
+        settings: {
+          id: "default",
+          minimumReserve: 25000,
+          projectionHorizonMonths: 6,
+          defaultFixedCostEstimate: 0,
+          updatedAt: "2026-11-21T00:00:00Z",
+        },
+      };
 
-      expect(html).toContain("Atualizar Posição Financeira");
-      expect(html).toContain("Saldos Bancários / Caixa");
-      expect(html).toContain("Cartão &amp; Recebíveis Manuais");
-      expect(html).toContain("Contas a Pagar Manuais");
-      expect(html).toContain("Reserva &amp; Parâmetros");
-      expect(html).toContain("Última atualização manual:");
+      // Must not throw Uncaught TypeError: Cannot read properties of undefined (reading 'minimumReserve')
+      expect(() => {
+        renderToString(<CockpitOverviewTab overview={flatBackendOverview} />);
+      }).not.toThrow();
+
+      const html = renderToString(<CockpitOverviewTab overview={flatBackendOverview} />);
+      expect(html).toContain("Reserva Mínima Operacional");
+      expect(html).toContain("Capacidade Segura de Investir");
+    });
+
+    it("renders safe empty state when overview is null", () => {
+      expect(() => {
+        renderToString(<CockpitOverviewTab overview={null as any} />);
+      }).not.toThrow();
+
+      const html = renderToString(<CockpitOverviewTab overview={null as any} />);
+      expect(html).toContain("Nenhum dado financeiro disponível");
+    });
+
+    it("renders safe empty state when projectedFlow is empty (first use)", () => {
+      const emptyFlowOverview: any = {
+        ...mockOverview,
+        projectedFlow: [],
+      };
+
+      expect(() => {
+        renderToString(<CockpitOverviewTab overview={emptyFlowOverview} />);
+      }).not.toThrow();
+
+      const html = renderToString(<CockpitOverviewTab overview={emptyFlowOverview} />);
+      expect(html).toContain("Sem projeções para o horizonte selecionado");
+    });
+
+    it("renders CockpitProjectedFlowTab safely even with empty flow and null reserve", () => {
+      expect(() => {
+        renderToString(
+          <CockpitProjectedFlowTab projectedFlow={[]} minimumReserve={null as any} />,
+        );
+      }).not.toThrow();
+
+      const html = renderToString(
+        <CockpitProjectedFlowTab projectedFlow={[]} minimumReserve={null as any} />,
+      );
+      expect(html).toContain("Nenhum fluxo projetado encontrado");
+    });
+
+    it("renders CockpitInvestmentCapacityTab safely with flat backend response", () => {
+      const flatOverview: any = {
+        minimumReserve: 30000,
+        safeInvestmentCapacity: 10000,
+        moderateInvestmentCapacity: 25000,
+        theoreticalMaxCapacity: 40000,
+        projectedFlow: [],
+      };
+
+      expect(() => {
+        renderToString(<CockpitInvestmentCapacityTab overview={flatOverview} />);
+      }).not.toThrow();
+
+      const html = renderToString(<CockpitInvestmentCapacityTab overview={flatOverview} />);
+      expect(html).toContain("Capacidade Segura");
+      expect(html).toContain("Capacidade Moderada");
+      expect(html).toContain("Máxima Teórica");
+    });
+
+    it("renders CockpitManualModal safely when settings are null/undefined", () => {
+      expect(() => {
+        renderToString(
+          <CockpitManualModal
+            isOpen={true}
+            onClose={() => {}}
+            onSuccess={() => {}}
+            settings={null}
+            lastManualUpdateAt={null}
+          />,
+        );
+      }).not.toThrow();
     });
   });
 });

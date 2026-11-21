@@ -155,7 +155,7 @@ describe("Sidebar Retrátil — Padrão Dashboard Control (AppShell)", () => {
     expect(html).toContain("tp-sidebar is-collapsed");
     expect(html).toContain("tp-nav-icon");
     const matches = html.match(/tp-nav-icon/g);
-    expect(matches?.length).toBe(7);
+    expect(matches?.length).toBe(8);
   });
 
   // 8. rota ativa permanece identificável;

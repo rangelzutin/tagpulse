@@ -36,28 +36,136 @@ export function CockpitOverviewTab({
   onOpenManualModal,
   onSelectTab,
 }: CockpitOverviewTabProps) {
-  const { kpis, capacityTiers, projectedFlow, composition, alerts } = overview;
+  if (!overview) {
+    return (
+      <div className="tp-cockpit-tab-content">
+        <div className="tp-state-card tp-state-empty">
+          <div className="tp-state-content">
+            <h3 className="tp-state-title">Nenhum dado financeiro disponível</h3>
+            <p className="tp-state-message">
+              Os dados da visão geral do Cockpit Financeiro ainda não foram carregados.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Safe extraction with guaranteed defaults
+  const minReserve =
+    overview.kpis?.minimumReserve ??
+    overview.minimumReserve ??
+    overview.settings?.minimumReserve ??
+    50000;
+  const availableCash =
+    overview.kpis?.availableCash ?? overview.availableCash ?? 0;
+  const safeInvestmentCapacity =
+    overview.kpis?.safeInvestmentCapacity ??
+    overview.safeInvestmentCapacity ??
+    overview.capacityTiers?.safeCapacity ??
+    0;
+  const minProjectedBalance =
+    overview.kpis?.minProjectedBalance ?? overview.minProjectedBalance ?? 0;
+  const minProjectedBalanceMonth =
+    overview.kpis?.minProjectedBalanceMonth ??
+    overview.minProjectedBalanceMonth ??
+    overview.mostCriticalMonth ??
+    "";
+  const projectedBalance30Days =
+    overview.kpis?.projectedBalance30Days ??
+    overview.projectedBalance30Days ??
+    0;
+  const totalReceivables =
+    overview.kpis?.totalReceivables ?? overview.totalReceivables ?? 0;
+  const totalPayables =
+    overview.kpis?.totalPayables ?? overview.totalPayables ?? 0;
+  const highestPressureMonth =
+    overview.kpis?.highestPressureMonth ??
+    overview.mostCriticalMonth ??
+    minProjectedBalanceMonth;
+  const highestPressureMonthNetFlow =
+    overview.kpis?.highestPressureMonthNetFlow ??
+    overview.mostCriticalMonthBalance ??
+    minProjectedBalance;
+
+  const projectedFlow = Array.isArray(overview.projectedFlow)
+    ? overview.projectedFlow
+    : [];
+  const alerts = Array.isArray(overview.alerts) ? overview.alerts : [];
+
+  const rawInflows = overview.composition?.inflowsByOrigin ??
+    overview.inflowsByOrigin ?? {
+      tagplus: 0,
+      card: 0,
+      manual: 0,
+      other: 0,
+      total: 0,
+    };
+  const rawOutflows = overview.composition?.outflowsByCategory ??
+    overview.outflowsByCategory ?? {
+      suppliers: 0,
+      fixedCosts: 0,
+      taxes: 0,
+      loans: 0,
+      other: 0,
+      total: 0,
+    };
 
   // Chart data for Projected Balance
   const balanceChartData = projectedFlow.map((item) => ({
-    month: item.monthLabel,
-    monthKey: item.monthKey,
-    finalBalance: item.finalBalance,
-    reserve: kpis.minimumReserve,
-    isBelowReserve: item.isBelowReserve,
-    isNegative: item.isNegativeBalance,
+    month: item.monthLabel || item.month || "",
+    monthKey: item.monthKey || item.month || "",
+    finalBalance: Number(item.finalBalance || 0),
+    reserve: minReserve,
+    isBelowReserve: Boolean(item.isBelowReserve),
+    isNegative: Boolean(item.isNegative ?? item.isNegativeBalance),
   }));
 
   // Chart data for Inflows vs Outflows
   const flowChartData = projectedFlow.map((item) => ({
-    month: item.monthLabel,
-    entradas: item.totalInflows,
-    saidas: item.totalOutflows,
-    netFlow: item.netFlow,
+    month: item.monthLabel || item.month || "",
+    entradas: Number(item.totalInflows || 0),
+    saidas: Number(item.totalOutflows || 0),
+    netFlow: Number(item.netFlow ?? item.netCashFlow ?? 0),
   }));
 
-  const totalInflowsComp = composition.inflowsByOrigin.total || 1;
-  const totalOutflowsComp = composition.outflowsByCategory.total || 1;
+  const totalInflowsComp =
+    rawInflows.total ||
+    rawInflows.tagplus + rawInflows.card + rawInflows.manual + rawInflows.other ||
+    1;
+  const totalOutflowsComp =
+    rawOutflows.total ||
+    rawOutflows.suppliers +
+      rawOutflows.fixedCosts +
+      rawOutflows.taxes +
+      rawOutflows.loans +
+      rawOutflows.other ||
+    1;
+
+  if (projectedFlow.length === 0) {
+    return (
+      <div className="tp-cockpit-tab-content">
+        <div className="tp-state-card tp-state-empty">
+          <div className="tp-state-content">
+            <h3 className="tp-state-title">Sem projeções para o horizonte selecionado</h3>
+            <p className="tp-state-message">
+              Não foram encontrados lançamentos para projetar o fluxo. Utilize o botão
+              "Atualizar Posição Financeira" para registrar saldos e contas.
+            </p>
+            {onOpenManualModal && (
+              <button
+                type="button"
+                className="tp-btn-primary tp-btn-sm"
+                onClick={onOpenManualModal}
+              >
+                Atualizar Posição Financeira
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="tp-cockpit-tab-content">
@@ -72,7 +180,7 @@ export function CockpitOverviewTab({
             <span className="tp-badge tp-badge-success">100% Reserva Preservada</span>
           </div>
           <div className="tp-kpi-card-value tp-text-hero-safe">
-            {formatCurrency(kpis.safeInvestmentCapacity)}
+            {formatCurrency(safeInvestmentCapacity)}
           </div>
           <div className="tp-kpi-card-hint">
             Valor máximo desembolsável sem violar a reserva operacional no horizonte.
@@ -86,7 +194,7 @@ export function CockpitOverviewTab({
             <DollarSign size={16} className="tp-text-muted" />
           </div>
           <div className="tp-kpi-card-value">
-            {formatCurrency(kpis.availableCash)}
+            {formatCurrency(availableCash)}
           </div>
           <div className="tp-kpi-card-hint">
             Soma dos saldos bancários ativos e dinheiro em caixa
@@ -96,27 +204,27 @@ export function CockpitOverviewTab({
         {/* Priority 3: Min Projected Balance */}
         <div
           className={`tp-kpi-card ${
-            kpis.minProjectedBalance < 0
+            minProjectedBalance < 0
               ? "tp-card-danger-subtle"
-              : kpis.minProjectedBalance < kpis.minimumReserve
+              : minProjectedBalance < minReserve
               ? "tp-card-warning-subtle"
               : ""
           }`}
         >
           <div className="tp-kpi-card-header">
             <span className="tp-kpi-card-title">Menor Saldo Projetado</span>
-            <span className="tp-kpi-sub-badge">{kpis.minProjectedBalanceMonth}</span>
+            <span className="tp-kpi-sub-badge">{minProjectedBalanceMonth}</span>
           </div>
           <div
             className={`tp-kpi-card-value ${
-              kpis.minProjectedBalance < 0
+              minProjectedBalance < 0
                 ? "tp-text-danger"
-                : kpis.minProjectedBalance < kpis.minimumReserve
+                : minProjectedBalance < minReserve
                 ? "tp-text-warning"
                 : ""
             }`}
           >
-            {formatCurrency(kpis.minProjectedBalance)}
+            {formatCurrency(minProjectedBalance)}
           </div>
           <div className="tp-kpi-card-hint">
             Ponto de maior vulnerabilidade projetado no horizonte
@@ -130,7 +238,7 @@ export function CockpitOverviewTab({
             <Calendar size={16} className="tp-text-muted" />
           </div>
           <div className="tp-kpi-card-value">
-            {formatCurrency(kpis.projectedBalance30Days)}
+            {formatCurrency(projectedBalance30Days)}
           </div>
           <div className="tp-kpi-card-hint">
             Posição estimada ao final do primeiro mês do horizonte
@@ -144,7 +252,7 @@ export function CockpitOverviewTab({
             <ArrowDownLeft size={16} className="tp-text-emerald" />
           </div>
           <div className="tp-kpi-card-value tp-text-emerald">
-            {formatCurrency(kpis.totalReceivables)}
+            {formatCurrency(totalReceivables)}
           </div>
           <div className="tp-kpi-card-hint">TagPlus + Recebíveis Manuais / Cartão</div>
         </div>
@@ -156,7 +264,7 @@ export function CockpitOverviewTab({
             <ArrowUpRight size={16} className="tp-text-rose" />
           </div>
           <div className="tp-kpi-card-value tp-text-rose">
-            {formatCurrency(kpis.totalPayables)}
+            {formatCurrency(totalPayables)}
           </div>
           <div className="tp-kpi-card-hint">TagPlus + Contas a Pagar Manuais</div>
         </div>
@@ -168,7 +276,7 @@ export function CockpitOverviewTab({
             <ShieldCheck size={16} className="tp-text-indigo" />
           </div>
           <div className="tp-kpi-card-value">
-            {formatCurrency(kpis.minimumReserve)}
+            {formatCurrency(minReserve)}
           </div>
           <div className="tp-kpi-card-hint">
             Colchão de segurança configurado para imprevistos
@@ -179,10 +287,10 @@ export function CockpitOverviewTab({
         <div className="tp-kpi-card">
           <div className="tp-kpi-card-header">
             <span className="tp-kpi-card-title">Mês de Maior Pressão</span>
-            <span className="tp-kpi-sub-badge">{kpis.highestPressureMonth}</span>
+            <span className="tp-kpi-sub-badge">{highestPressureMonth}</span>
           </div>
           <div className="tp-kpi-card-value tp-text-rose">
-            {formatCurrency(kpis.highestPressureMonthNetFlow)}
+            {formatCurrency(highestPressureMonthNetFlow)}
           </div>
           <div className="tp-kpi-card-hint">
             Mês com maior déficit líquido (entradas - saídas)
@@ -242,7 +350,7 @@ export function CockpitOverviewTab({
             </span>
             <span className="tp-legend-item">
               <span className="tp-legend-color tp-bg-reserve" />
-              <span>Reserva Mínima ({formatCompactCurrency(kpis.minimumReserve)})</span>
+              <span>Reserva Mínima ({formatCompactCurrency(minReserve)})</span>
             </span>
           </div>
         </div>
@@ -271,7 +379,7 @@ export function CockpitOverviewTab({
                 }}
               />
               <ReferenceLine
-                y={kpis.minimumReserve}
+                y={minReserve}
                 stroke="#d97706"
                 strokeDasharray="4 4"
                 label={{
@@ -377,16 +485,16 @@ export function CockpitOverviewTab({
           <div className="tp-card-header">
             <h4 className="tp-card-title">Entradas por Origem</h4>
             <span className="tp-card-header-total">
-              {formatCurrency(composition.inflowsByOrigin.total)}
+              {formatCurrency(rawInflows.total)}
             </span>
           </div>
           <div className="tp-composition-items">
             <div className="tp-composition-row">
               <span className="tp-comp-label">TagPlus (Recebíveis)</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.inflowsByOrigin.tagplus)} (
+                {formatCurrency(rawInflows.tagplus)} (
                 {Math.round(
-                  (composition.inflowsByOrigin.tagplus / totalInflowsComp) * 100,
+                  (rawInflows.tagplus / totalInflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -397,7 +505,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.inflowsByOrigin.tagplus / totalInflowsComp) * 100,
+                    (rawInflows.tagplus / totalInflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -406,8 +514,8 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Cartão a Receber</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.inflowsByOrigin.card)} (
-                {Math.round((composition.inflowsByOrigin.card / totalInflowsComp) * 100)}
+                {formatCurrency(rawInflows.card)} (
+                {Math.round((rawInflows.card / totalInflowsComp) * 100)}
                 %)
               </span>
             </div>
@@ -417,7 +525,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.inflowsByOrigin.card / totalInflowsComp) * 100,
+                    (rawInflows.card / totalInflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -426,9 +534,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Lançamentos Manuais</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.inflowsByOrigin.manual)} (
+                {formatCurrency(rawInflows.manual)} (
                 {Math.round(
-                  (composition.inflowsByOrigin.manual / totalInflowsComp) * 100,
+                  (rawInflows.manual / totalInflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -439,7 +547,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.inflowsByOrigin.manual / totalInflowsComp) * 100,
+                    (rawInflows.manual / totalInflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -448,9 +556,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Outras Entradas</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.inflowsByOrigin.other)} (
+                {formatCurrency(rawInflows.other)} (
                 {Math.round(
-                  (composition.inflowsByOrigin.other / totalInflowsComp) * 100,
+                  (rawInflows.other / totalInflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -461,7 +569,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.inflowsByOrigin.other / totalInflowsComp) * 100,
+                    (rawInflows.other / totalInflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -474,16 +582,16 @@ export function CockpitOverviewTab({
           <div className="tp-card-header">
             <h4 className="tp-card-title">Saídas por Categoria</h4>
             <span className="tp-card-header-total">
-              {formatCurrency(composition.outflowsByCategory.total)}
+              {formatCurrency(rawOutflows.total)}
             </span>
           </div>
           <div className="tp-composition-items">
             <div className="tp-composition-row">
               <span className="tp-comp-label">Fornecedores</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.outflowsByCategory.suppliers)} (
+                {formatCurrency(rawOutflows.suppliers)} (
                 {Math.round(
-                  (composition.outflowsByCategory.suppliers / totalOutflowsComp) *
+                  (rawOutflows.suppliers / totalOutflowsComp) *
                     100,
                 )}
                 %)
@@ -495,7 +603,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.outflowsByCategory.suppliers / totalOutflowsComp) *
+                    (rawOutflows.suppliers / totalOutflowsComp) *
                       100,
                   )}%`,
                 }}
@@ -505,9 +613,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Custos Fixos / Operacionais</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.outflowsByCategory.fixedCosts)} (
+                {formatCurrency(rawOutflows.fixedCosts)} (
                 {Math.round(
-                  (composition.outflowsByCategory.fixedCosts / totalOutflowsComp) *
+                  (rawOutflows.fixedCosts / totalOutflowsComp) *
                     100,
                 )}
                 %)
@@ -519,7 +627,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.outflowsByCategory.fixedCosts / totalOutflowsComp) *
+                    (rawOutflows.fixedCosts / totalOutflowsComp) *
                       100,
                   )}%`,
                 }}
@@ -529,9 +637,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Impostos</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.outflowsByCategory.taxes)} (
+                {formatCurrency(rawOutflows.taxes)} (
                 {Math.round(
-                  (composition.outflowsByCategory.taxes / totalOutflowsComp) * 100,
+                  (rawOutflows.taxes / totalOutflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -542,7 +650,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.outflowsByCategory.taxes / totalOutflowsComp) * 100,
+                    (rawOutflows.taxes / totalOutflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -551,9 +659,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Empréstimos / Parcelamentos</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.outflowsByCategory.loans)} (
+                {formatCurrency(rawOutflows.loans)} (
                 {Math.round(
-                  (composition.outflowsByCategory.loans / totalOutflowsComp) * 100,
+                  (rawOutflows.loans / totalOutflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -564,7 +672,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.outflowsByCategory.loans / totalOutflowsComp) * 100,
+                    (rawOutflows.loans / totalOutflowsComp) * 100,
                   )}%`,
                 }}
               />
@@ -573,9 +681,9 @@ export function CockpitOverviewTab({
             <div className="tp-composition-row">
               <span className="tp-comp-label">Outras Saídas</span>
               <span className="tp-comp-val">
-                {formatCurrency(composition.outflowsByCategory.other)} (
+                {formatCurrency(rawOutflows.other)} (
                 {Math.round(
-                  (composition.outflowsByCategory.other / totalOutflowsComp) * 100,
+                  (rawOutflows.other / totalOutflowsComp) * 100,
                 )}
                 %)
               </span>
@@ -586,7 +694,7 @@ export function CockpitOverviewTab({
                 style={{
                   width: `${Math.min(
                     100,
-                    (composition.outflowsByCategory.other / totalOutflowsComp) * 100,
+                    (rawOutflows.other / totalOutflowsComp) * 100,
                   )}%`,
                 }}
               />

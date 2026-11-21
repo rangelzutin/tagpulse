@@ -41,7 +41,19 @@ export function CockpitSimulatorTab({
   overview,
   horizonMonths,
 }: CockpitSimulatorTabProps) {
-  const { kpis, settings, projectedFlow } = overview;
+  const minReserve = Number(
+    overview?.minimumReserve ??
+      overview?.kpis?.minimumReserve ??
+      overview?.settings?.minimumReserve ??
+      50000,
+  );
+  const safeCapacity = Number(
+    overview?.safeInvestmentCapacity ??
+      overview?.kpis?.safeInvestmentCapacity ??
+      overview?.capacityTiers?.safeCapacity ??
+      0,
+  );
+  const flow = Array.isArray(overview?.projectedFlow) ? overview.projectedFlow : [];
 
   // Form State
   const [amount, setAmount] = useState<string>("50000");
@@ -97,13 +109,14 @@ export function CockpitSimulatorTab({
   };
 
   // Build comparison chart data
-  const comparisonChartData = projectedFlow.map((item, idx) => {
-    const recalc = simulationResult?.recalculatedFlow[idx];
+  const comparisonChartData = flow.map((item, idx) => {
+    const recalcList = simulationResult?.recalculatedFlow || simulationResult?.newProjectedFlow;
+    const recalc = recalcList?.[idx];
     return {
-      month: item.monthLabel,
-      originalBalance: item.finalBalance,
-      simulatedBalance: recalc ? recalc.finalBalance : item.finalBalance,
-      reserve: kpis.minimumReserve,
+      month: item.monthLabel || item.month || "",
+      originalBalance: Number(item.finalBalance || 0),
+      simulatedBalance: recalc ? Number(recalc.finalBalance || 0) : Number(item.finalBalance || 0),
+      reserve: minReserve,
     };
   });
 
@@ -145,7 +158,7 @@ export function CockpitSimulatorTab({
               </div>
               <span className="tp-form-hint">
                 Capacidade segura atual:{" "}
-                <strong>{formatCurrency(kpis.safeInvestmentCapacity)}</strong>
+                <strong>{formatCurrency(safeCapacity)}</strong>
               </span>
             </div>
 
@@ -255,7 +268,7 @@ export function CockpitSimulatorTab({
               {simulationResult.riskLevel === "SAFE" ? (
                 <p className="tp-result-summary-text tp-text-emerald">
                   ✓ O investimento é viável e seguro. O menor saldo projetado permanece
-                  acima da reserva mínima de {formatCurrency(kpis.minimumReserve)}.
+                  acima da reserva mínima de {formatCurrency(minReserve)}.
                 </p>
               ) : simulationResult.riskLevel === "ATTENTION" ? (
                 <p className="tp-result-summary-text tp-text-amber">
@@ -286,7 +299,7 @@ export function CockpitSimulatorTab({
                   {simulationResult.reservePreserved ? "SIM (100%)" : "NÃO"}
                 </span>
                 <span className="tp-metric-sub">
-                  Reserva configurada: {formatCurrency(kpis.minimumReserve)}
+                  Reserva configurada: {formatCurrency(minReserve)}
                 </span>
               </div>
 
@@ -302,7 +315,7 @@ export function CockpitSimulatorTab({
                     className={`tp-metric-compare-new tp-fw-bold ${
                       simulationResult.newMinProjectedBalance < 0
                         ? "tp-text-rose"
-                        : simulationResult.newMinProjectedBalance < kpis.minimumReserve
+                        : simulationResult.newMinProjectedBalance < minReserve
                         ? "tp-text-amber"
                         : "tp-text-emerald"
                     }`}
@@ -371,7 +384,7 @@ export function CockpitSimulatorTab({
                       }}
                     />
                     <ReferenceLine
-                      y={kpis.minimumReserve}
+                      y={minReserve}
                       stroke="#d97706"
                       strokeDasharray="4 4"
                       label={{

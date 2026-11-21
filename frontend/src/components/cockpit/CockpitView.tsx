@@ -125,8 +125,10 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
             <span>
               Última atualização:{" "}
               <strong>
-                {overview?.lastManualUpdateAt
-                  ? new Date(overview.lastManualUpdateAt).toLocaleString("pt-BR")
+                {overview?.lastManualUpdate || overview?.lastManualUpdateAt
+                  ? new Date(
+                      overview.lastManualUpdate || overview.lastManualUpdateAt!,
+                    ).toLocaleString("pt-BR")
                   : "Nenhuma"}
               </strong>
             </span>
@@ -301,7 +303,12 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
           {activeTab === "flow" && (
             <CockpitProjectedFlowTab
               projectedFlow={overview.projectedFlow}
-              minimumReserve={overview.kpis.minimumReserve}
+              minimumReserve={
+                overview.minimumReserve ??
+                overview.kpis?.minimumReserve ??
+                overview.settings?.minimumReserve ??
+                50000
+              }
             />
           )}
 
@@ -323,7 +330,7 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
             onClose={() => setIsManualModalOpen(false)}
             onSuccess={handleManualSuccess}
             settings={overview.settings}
-            lastManualUpdateAt={overview.lastManualUpdateAt}
+            lastManualUpdateAt={overview.lastManualUpdate ?? overview.lastManualUpdateAt ?? null}
           />
         </div>
       )}

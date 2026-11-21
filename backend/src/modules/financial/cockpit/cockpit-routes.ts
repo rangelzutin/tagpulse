@@ -139,203 +139,211 @@ export function registerCockpitRoutes(
     },
   );
 
-  // 4. Recebíveis Manuais — Listagem
-  app.get(
+  // 4. Recebíveis Manuais — Listagem (suporta /receivables e /manual-receivables)
+  const receivablePaths = [
     "/financial/cockpit/receivables",
-    async (
-      request: FastifyRequest<{ Querystring: { status?: string } }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const items = await service.getManualReceivables(request.query.status);
-        return reply.code(200).send(items);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao consultar recebíveis manuais",
-        });
-      }
-    },
-  );
+    "/financial/cockpit/manual-receivables",
+  ];
 
-  // 4b. Criar Recebível Manual
-  app.post(
-    "/financial/cockpit/receivables",
-    async (
-      request: FastifyRequest<{ Body: CreateManualReceivableInput }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const { description, amount, dueDate, source, status, confidence, notes } =
-          request.body || {};
-        if (!description || typeof amount !== "number" || !dueDate) {
-          return reply.code(400).send({
+  for (const path of receivablePaths) {
+    app.get(
+      path,
+      async (
+        request: FastifyRequest<{ Querystring: { status?: string } }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const items = await service.getManualReceivables(request.query.status);
+          return reply.code(200).send(items);
+        } catch (err: unknown) {
+          return reply.code(500).send({
             status: "error",
-            message: "description, amount e dueDate são obrigatórios",
+            message: "Erro ao consultar recebíveis manuais",
           });
         }
+      },
+    );
 
-        const created = await service.createManualReceivable({
-          description,
-          amount,
-          dueDate,
-          ...(source !== undefined ? { source } : {}),
-          ...(status !== undefined ? { status } : {}),
-          ...(confidence !== undefined ? { confidence } : {}),
-          ...(notes !== undefined ? { notes } : {}),
-        });
-        return reply.code(201).send(created);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao criar recebível manual",
-        });
-      }
-    },
-  );
+    app.post(
+      path,
+      async (
+        request: FastifyRequest<{ Body: CreateManualReceivableInput }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const { description, amount, dueDate, source, status, confidence, notes } =
+            request.body || {};
+          if (!description || typeof amount !== "number" || !dueDate) {
+            return reply.code(400).send({
+              status: "error",
+              message: "description, amount e dueDate são obrigatórios",
+            });
+          }
 
-  // 4c. Atualizar Recebível Manual
-  app.put(
-    "/financial/cockpit/receivables/:id",
-    async (
-      request: FastifyRequest<{
-        Params: { id: string };
-        Body: UpdateManualReceivableInput;
-      }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const updated = await service.updateManualReceivable(
-          request.params.id,
-          request.body || {},
-        );
-        return reply.code(200).send(updated);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao atualizar recebível manual",
-        });
-      }
-    },
-  );
-
-  // 4d. Excluir Recebível Manual
-  app.delete(
-    "/financial/cockpit/receivables/:id",
-    async (
-      request: FastifyRequest<{ Params: { id: string } }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        await service.deleteManualReceivable(request.params.id);
-        return reply.code(204).send();
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao excluir recebível manual",
-        });
-      }
-    },
-  );
-
-  // 5. Contas a Pagar Manuais — Listagem
-  app.get(
-    "/financial/cockpit/payables",
-    async (
-      request: FastifyRequest<{ Querystring: { status?: string } }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const items = await service.getManualPayables(request.query.status);
-        return reply.code(200).send(items);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao consultar pagamentos manuais",
-        });
-      }
-    },
-  );
-
-  // 5b. Criar Conta a Pagar Manual
-  app.post(
-    "/financial/cockpit/payables",
-    async (
-      request: FastifyRequest<{ Body: CreateManualPayableInput }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const { description, amount, dueDate, category, status, confidence, notes } =
-          request.body || {};
-        if (!description || typeof amount !== "number" || !dueDate) {
-          return reply.code(400).send({
+          const created = await service.createManualReceivable({
+            description,
+            amount,
+            dueDate,
+            ...(source !== undefined ? { source } : {}),
+            ...(status !== undefined ? { status } : {}),
+            ...(confidence !== undefined ? { confidence } : {}),
+            ...(notes !== undefined ? { notes } : {}),
+          });
+          return reply.code(201).send(created);
+        } catch (err: unknown) {
+          return reply.code(500).send({
             status: "error",
-            message: "description, amount e dueDate são obrigatórios",
+            message: "Erro ao criar recebível manual",
           });
         }
+      },
+    );
 
-        const created = await service.createManualPayable({
-          description,
-          amount,
-          dueDate,
-          ...(category !== undefined ? { category } : {}),
-          ...(status !== undefined ? { status } : {}),
-          ...(confidence !== undefined ? { confidence } : {}),
-          ...(notes !== undefined ? { notes } : {}),
-        });
-        return reply.code(201).send(created);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao criar conta a pagar manual",
-        });
-      }
-    },
-  );
+    app.put(
+      `${path}/:id`,
+      async (
+        request: FastifyRequest<{
+          Params: { id: string };
+          Body: UpdateManualReceivableInput;
+        }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const updated = await service.updateManualReceivable(
+            request.params.id,
+            request.body || {},
+          );
+          return reply.code(200).send(updated);
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao atualizar recebível manual",
+          });
+        }
+      },
+    );
 
-  // 5c. Atualizar Conta a Pagar Manual
-  app.put(
-    "/financial/cockpit/payables/:id",
-    async (
-      request: FastifyRequest<{
-        Params: { id: string };
-        Body: UpdateManualPayableInput;
-      }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        const updated = await service.updateManualPayable(
-          request.params.id,
-          request.body || {},
-        );
-        return reply.code(200).send(updated);
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao atualizar conta a pagar manual",
-        });
-      }
-    },
-  );
+    app.delete(
+      `${path}/:id`,
+      async (
+        request: FastifyRequest<{ Params: { id: string } }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          await service.deleteManualReceivable(request.params.id);
+          return reply.code(204).send();
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao excluir recebível manual",
+          });
+        }
+      },
+    );
+  }
 
-  // 5d. Excluir Conta a Pagar Manual
-  app.delete(
-    "/financial/cockpit/payables/:id",
-    async (
-      request: FastifyRequest<{ Params: { id: string } }>,
-      reply: FastifyReply,
-    ) => {
-      try {
-        await service.deleteManualPayable(request.params.id);
-        return reply.code(204).send();
-      } catch (err: unknown) {
-        return reply.code(500).send({
-          status: "error",
-          message: "Erro ao excluir conta a pagar manual",
-        });
-      }
-    },
-  );
+  // 5. Contas a Pagar Manuais — Listagem (suporta /payables e /manual-payables)
+  const payablePaths = [
+    "/financial/cockpit/payables",
+    "/financial/cockpit/manual-payables",
+  ];
+
+  for (const path of payablePaths) {
+    app.get(
+      path,
+      async (
+        request: FastifyRequest<{ Querystring: { status?: string } }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const items = await service.getManualPayables(request.query.status);
+          return reply.code(200).send(items);
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao consultar pagamentos manuais",
+          });
+        }
+      },
+    );
+
+    app.post(
+      path,
+      async (
+        request: FastifyRequest<{ Body: CreateManualPayableInput }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const { description, amount, dueDate, category, status, confidence, notes } =
+            request.body || {};
+          if (!description || typeof amount !== "number" || !dueDate) {
+            return reply.code(400).send({
+              status: "error",
+              message: "description, amount e dueDate são obrigatórios",
+            });
+          }
+
+          const created = await service.createManualPayable({
+            description,
+            amount,
+            dueDate,
+            ...(category !== undefined ? { category } : {}),
+            ...(status !== undefined ? { status } : {}),
+            ...(confidence !== undefined ? { confidence } : {}),
+            ...(notes !== undefined ? { notes } : {}),
+          });
+          return reply.code(201).send(created);
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao criar conta a pagar manual",
+          });
+        }
+      },
+    );
+
+    app.put(
+      `${path}/:id`,
+      async (
+        request: FastifyRequest<{
+          Params: { id: string };
+          Body: UpdateManualPayableInput;
+        }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          const updated = await service.updateManualPayable(
+            request.params.id,
+            request.body || {},
+          );
+          return reply.code(200).send(updated);
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao atualizar conta a pagar manual",
+          });
+        }
+      },
+    );
+
+    app.delete(
+      `${path}/:id`,
+      async (
+        request: FastifyRequest<{ Params: { id: string } }>,
+        reply: FastifyReply,
+      ) => {
+        try {
+          await service.deleteManualPayable(request.params.id);
+          return reply.code(204).send();
+        } catch (err: unknown) {
+          return reply.code(500).send({
+            status: "error",
+            message: "Erro ao excluir conta a pagar manual",
+          });
+        }
+      },
+    );
+  }
 
   // 6. Configurações do Cockpit
   app.get("/financial/cockpit/settings", async (_request, reply) => {

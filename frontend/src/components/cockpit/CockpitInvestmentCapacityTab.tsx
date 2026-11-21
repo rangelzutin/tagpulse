@@ -34,19 +34,47 @@ export function CockpitInvestmentCapacityTab({
   onUpdateSettings,
   onOpenManualModal,
 }: CockpitInvestmentCapacityTabProps) {
-  const { kpis, capacityTiers, projectedFlow, settings } = overview;
+  const minReserve = Number(
+    overview?.minimumReserve ??
+      overview?.kpis?.minimumReserve ??
+      overview?.settings?.minimumReserve ??
+      50000,
+  );
+  const safeCapacity = Number(
+    overview?.safeInvestmentCapacity ??
+      overview?.capacityTiers?.safeCapacity ??
+      overview?.kpis?.safeInvestmentCapacity ??
+      0,
+  );
+  const moderateCapacity = Number(
+    overview?.moderateInvestmentCapacity ??
+      overview?.capacityTiers?.moderateCapacity ??
+      0,
+  );
+  const theoreticalMaxCapacity = Number(
+    overview?.theoreticalMaxCapacity ??
+      overview?.capacityTiers?.theoreticalMaxCapacity ??
+      0,
+  );
+  const flow = Array.isArray(overview?.projectedFlow) ? overview.projectedFlow : [];
+  const settings = overview?.settings ?? {
+    minimumReserve: minReserve,
+    projectionHorizonMonths: 6,
+    defaultFixedCostEstimate: 0,
+    updatedAt: "",
+  };
 
   const [isEditingReserve, setIsEditingReserve] = useState(false);
   const [reserveInput, setReserveInput] = useState(
-    String(settings.minimumReserve),
+    String(settings.minimumReserve ?? minReserve),
   );
   const [isSavingReserve, setIsSavingReserve] = useState(false);
 
   // Monthly safe capacity chart data
-  const capacityChartData = projectedFlow.map((item) => ({
-    month: item.monthLabel,
-    capacidadeSegura: item.monthlySafeCapacity,
-    saldoFinal: item.finalBalance,
+  const capacityChartData = flow.map((item) => ({
+    month: item.monthLabel || item.month || "",
+    capacidadeSegura: Number(item.monthlySafeCapacity ?? item.safeInvestmentCapacity ?? 0),
+    saldoFinal: Number(item.finalBalance || 0),
   }));
 
   const handleSaveReserve = async (e: React.FormEvent) => {
@@ -106,12 +134,12 @@ export function CockpitInvestmentCapacityTab({
           </div>
 
           <div className="tp-tier-value tp-text-emerald">
-            {formatCurrency(capacityTiers.safeCapacity)}
+            {formatCurrency(safeCapacity)}
           </div>
 
           <div className="tp-tier-description">
             <p>
-              <strong>Preserva 100% da Reserva Mínima</strong> ({formatCurrency(kpis.minimumReserve)}).
+              <strong>Preserva 100% da Reserva Mínima</strong> ({formatCurrency(minReserve)}).
             </p>
             <p className="tp-text-muted">
               Garante que, mesmo após o desembolso, o saldo em nenhum mês cairá abaixo da
@@ -135,13 +163,13 @@ export function CockpitInvestmentCapacityTab({
           </div>
 
           <div className="tp-tier-value tp-text-amber">
-            {formatCurrency(capacityTiers.moderateCapacity)}
+            {formatCurrency(moderateCapacity)}
           </div>
 
           <div className="tp-tier-description">
             <p>
               <strong>Preserva apenas 50% da Reserva Mínima</strong> (
-              {formatCurrency(kpis.minimumReserve * 0.5)}).
+              {formatCurrency(minReserve * 0.5)}).
             </p>
             <p className="tp-text-muted">
               Informativo apenas. Consome metade do colchão de emergência, deixando a
@@ -167,7 +195,7 @@ export function CockpitInvestmentCapacityTab({
           </div>
 
           <div className="tp-tier-value tp-text-rose">
-            {formatCurrency(capacityTiers.theoreticalMaxCapacity)}
+            {formatCurrency(theoreticalMaxCapacity)}
           </div>
 
           <div className="tp-tier-description">
@@ -204,13 +232,13 @@ export function CockpitInvestmentCapacityTab({
           {!isEditingReserve ? (
             <div className="tp-reserve-view-wrap">
               <span className="tp-reserve-current-val">
-                {formatCurrency(kpis.minimumReserve)}
+                {formatCurrency(minReserve)}
               </span>
               <button
                 type="button"
                 className="tp-btn-secondary tp-btn-sm"
                 onClick={() => {
-                  setReserveInput(String(settings.minimumReserve));
+                  setReserveInput(String(settings.minimumReserve ?? minReserve));
                   setIsEditingReserve(true);
                 }}
               >

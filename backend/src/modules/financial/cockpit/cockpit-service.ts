@@ -189,6 +189,77 @@ export function createCockpitService(
         ? new Date(maxTime).toISOString()
         : null;
 
+      const inflowsTotal = round2(
+        compositions.inflowsByOrigin.tagplus +
+          compositions.inflowsByOrigin.card +
+          compositions.inflowsByOrigin.manual +
+          compositions.inflowsByOrigin.other,
+      );
+      const outflowsTotal = round2(
+        compositions.outflowsByCategory.suppliers +
+          compositions.outflowsByCategory.fixedCosts +
+          compositions.outflowsByCategory.taxes +
+          compositions.outflowsByCategory.loans +
+          compositions.outflowsByCategory.other,
+      );
+
+      const inflowsWithTotal = {
+        ...compositions.inflowsByOrigin,
+        total: inflowsTotal,
+      };
+      const outflowsWithTotal = {
+        ...compositions.outflowsByCategory,
+        total: outflowsTotal,
+      };
+
+      const mappedFlow = projectedFlow.map((f) => ({
+        ...f,
+        monthKey: f.month,
+        netFlow: f.netCashFlow,
+        monthlySafeCapacity: f.safeInvestmentCapacity,
+        isNegativeBalance: f.isNegative,
+      }));
+
+      const mappedAlerts = alerts.map((a) => ({
+        ...a,
+        severity: a.type,
+        title:
+          a.type === "DANGER"
+            ? "Alerta Crítico"
+            : a.type === "WARNING"
+            ? "Atenção"
+            : "Informativo",
+        monthKey: a.month,
+      }));
+
+      const kpis = {
+        availableCash,
+        totalReceivables,
+        automaticReceivables: totalAutoRecs,
+        manualReceivables: totalManualRecs,
+        totalPayables,
+        automaticPayables: totalAutoPays,
+        manualPayables: totalManualPays,
+        projectedBalance30Days,
+        minProjectedBalance: minBalance,
+        minProjectedBalanceMonth: minMonth,
+        minimumReserve: settings.minimumReserve,
+        safeInvestmentCapacity: capacities.safeCapacity,
+        highestPressureMonth: minMonth,
+        highestPressureMonthNetFlow: minBalance,
+      };
+
+      const capacityTiers = {
+        safeCapacity: capacities.safeCapacity,
+        moderateCapacity: capacities.moderateCapacity,
+        theoreticalMaxCapacity: capacities.theoreticalMaxCapacity,
+      };
+
+      const composition = {
+        inflowsByOrigin: inflowsWithTotal,
+        outflowsByCategory: outflowsWithTotal,
+      };
+
       return {
         availableCash,
         totalReceivables,
@@ -207,10 +278,14 @@ export function createCockpitService(
         mostCriticalMonth: minMonth,
         mostCriticalMonthBalance: minBalance,
         lastManualUpdate,
-        inflowsByOrigin: compositions.inflowsByOrigin,
-        outflowsByCategory: compositions.outflowsByCategory,
-        alerts,
-        projectedFlow,
+        lastManualUpdateAt: lastManualUpdate,
+        kpis,
+        capacityTiers,
+        composition,
+        inflowsByOrigin: inflowsWithTotal,
+        outflowsByCategory: outflowsWithTotal,
+        alerts: mappedAlerts,
+        projectedFlow: mappedFlow,
         settings,
         activeBalances,
       };
