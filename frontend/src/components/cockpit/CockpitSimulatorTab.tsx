@@ -360,12 +360,13 @@ export function CockpitSimulatorTab({
                     <CartesianGrid
                       strokeDasharray="3 3"
                       vertical={false}
-                      stroke="#e2e8f0"
+                      stroke="rgba(255, 255, 255, 0.08)"
                     />
-                    <XAxis dataKey="month" stroke="#64748b" tickLine={false} />
+                    <XAxis dataKey="month" stroke="#64748b" tickLine={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
                     <YAxis
                       stroke="#64748b"
                       tickLine={false}
+                      tick={{ fontSize: 11, fill: "#94a3b8" }}
                       tickFormatter={(val: number) => formatCompactCurrency(val)}
                     />
                     <Tooltip
@@ -377,11 +378,13 @@ export function CockpitSimulatorTab({
                       ]}
                       labelFormatter={(label) => `Mês: ${label}`}
                       contentStyle={{
-                        backgroundColor: "#ffffff",
+                        backgroundColor: "#0d1322",
                         borderRadius: "8px",
-                        border: "1px solid #cbd5e1",
-                        boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
+                        border: "1px solid #1f2c48",
+                        boxShadow: "0 8px 16px rgba(0, 0, 0, 0.5)",
+                        color: "#f8fafc",
                       }}
+                      labelStyle={{ color: "#94a3b8", fontWeight: 600, marginBottom: "4px" }}
                     />
                     <ReferenceLine
                       y={minReserve}

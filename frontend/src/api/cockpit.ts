@@ -352,10 +352,10 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   const rawInflows = raw.inflowsByOrigin ?? raw.composition?.inflowsByOrigin ?? {};
   const inflowsTotal = Number(
     rawInflows.total ??
-      (Number(rawInflows.tagplus || 0) +
-        Number(rawInflows.card || 0) +
-        Number(rawInflows.manual || 0) +
-        Number(rawInflows.other || 0)),
+    (Number(rawInflows.tagplus || 0) +
+      Number(rawInflows.card || 0) +
+      Number(rawInflows.manual || 0) +
+      Number(rawInflows.other || 0)),
   );
   const inflowsByOrigin: InflowsByOrigin = {
     tagplus: Number(rawInflows.tagplus || 0),
@@ -368,11 +368,11 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   const rawOutflows = raw.outflowsByCategory ?? raw.composition?.outflowsByCategory ?? {};
   const outflowsTotal = Number(
     rawOutflows.total ??
-      (Number(rawOutflows.suppliers || 0) +
-        Number(rawOutflows.fixedCosts || 0) +
-        Number(rawOutflows.taxes || 0) +
-        Number(rawOutflows.loans || 0) +
-        Number(rawOutflows.other || 0)),
+    (Number(rawOutflows.suppliers || 0) +
+      Number(rawOutflows.fixedCosts || 0) +
+      Number(rawOutflows.taxes || 0) +
+      Number(rawOutflows.loans || 0) +
+      Number(rawOutflows.other || 0)),
   );
   const outflowsByCategory: OutflowsByCategory = {
     suppliers: Number(rawOutflows.suppliers || 0),
@@ -427,9 +427,9 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
       severity: sev,
       title: String(
         a.title ||
-          (sev === "DANGER"
-            ? "Alerta Crítico"
-            : sev === "WARNING"
+        (sev === "DANGER"
+          ? "Alerta Crítico"
+          : sev === "WARNING"
             ? "Atenção"
             : "Informativo"),
       ),
@@ -511,8 +511,8 @@ export async function simulateCockpitInvestment(
   const rawFlow = Array.isArray(raw.recalculatedFlow)
     ? raw.recalculatedFlow
     : Array.isArray(raw.newProjectedFlow)
-    ? raw.newProjectedFlow
-    : [];
+      ? raw.newProjectedFlow
+      : [];
 
   const recalculatedFlow: MonthlyProjectedFlow[] = rawFlow.map((f: any) => {
     const netFlow = Number(f.netFlow ?? f.netCashFlow ?? 0);

@@ -446,13 +446,79 @@ describe("Cockpit Financeiro — Frontend Components", () => {
         renderToString(
           <CockpitManualModal
             isOpen={true}
-            onClose={() => {}}
-            onSuccess={() => {}}
+            onClose={() => { }}
+            onSuccess={() => { }}
             settings={null}
             lastManualUpdateAt={null}
           />,
         );
       }).not.toThrow();
+    });
+
+    it("does not render manual modal in page body when isOpen is false", () => {
+      const html = renderToString(
+        <CockpitManualModal
+          isOpen={false}
+          onClose={() => { }}
+          onSuccess={() => { }}
+          settings={null}
+          lastManualUpdateAt={null}
+        />,
+      );
+      expect(html).toBe("");
+      expect(html).not.toContain("tp-modal-overlay");
+      expect(html).not.toContain("SALVAR SALDO");
+    });
+
+    it("renders standard modal structure with 4 clear tabs and quick pills when open", () => {
+      const html = renderToString(
+        <CockpitManualModal
+          isOpen={true}
+          onClose={() => { }}
+          onSuccess={() => { }}
+          settings={{
+            id: "1",
+            minimumReserve: 50000,
+            projectionHorizonMonths: 6,
+            defaultFixedCostEstimate: 0,
+            createdAt: "",
+            updatedAt: "",
+          }}
+          lastManualUpdateAt="2026-11-21T18:00:00.000Z"
+        />,
+      );
+
+      expect(html).toContain("tp-modal-overlay");
+      expect(html).toContain("Atualizar Posição Financeira");
+      expect(html).toContain("Informe saldos e compromissos que não vêm automaticamente do TagPlus");
+      expect(html).toContain("1. Saldos Bancários e Caixa");
+      expect(html).toContain("2. Cartão e Recebíveis");
+      expect(html).toContain("3. Contas a Pagar");
+      expect(html).toContain("4. Reserva e Parâmetros");
+      expect(html).toContain("SALVAR SALDO");
+      expect(html).toContain("Saldos Atuais");
+      expect(html).toContain("Bradesco");
+      expect(html).toContain("Inter");
+      expect(html).toContain("Fechar");
+    });
+
+    it("renders compact alerts without excessive height", () => {
+      const html = renderToString(<CockpitOverviewTab overview={mockOverview} />);
+      expect(html).toContain("tp-cockpit-alert-compact");
+      expect(html).toContain("tp-alert-compact-tag");
+      expect(html).toContain("INFO");
+      expect(html).toContain("ATENÇÃO");
+    });
+
+    it("guarantees separate labels and secondary info in KPI cards without glued texts", () => {
+      const html = renderToString(<CockpitOverviewTab overview={mockOverview} />);
+      // Verify labels exist in tp-kpi-label
+      expect(html).toContain('class="tp-kpi-label">Menor Saldo Projetado<');
+      expect(html).toContain('class="tp-kpi-label">Mês de Maior Pressão<');
+      expect(html).toContain('class="tp-kpi-label">Caixa Disponível Hoje<');
+      // Verify month is rendered in secondary info/badge, not glued to label
+      expect(html).not.toContain("Menor Saldo ProjetadoFev/27");
+      expect(html).not.toContain("Mês de Maior PressãoJan/27");
     });
   });
 });

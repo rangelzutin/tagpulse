@@ -11,6 +11,10 @@ import {
   History,
   AlertCircle,
   Clock,
+  ShieldCheck,
+  CreditCard,
+  Building2,
+  FileText,
 } from "lucide-react";
 import type {
   ConfidenceLevel,
@@ -113,9 +117,9 @@ export function CockpitManualModal({
           fetchManualReceivables(),
           fetchManualPayables(),
         ]);
-        setBalanceHistory(hist);
-        setReceivablesList(recs);
-        setPayablesList(pays);
+        setBalanceHistory(hist || []);
+        setReceivablesList(recs || []);
+        setPayablesList(pays || []);
       } catch (err) {
         console.error("Erro ao carregar dados do modal de lançamento:", err);
       } finally {
@@ -125,6 +129,20 @@ export function CockpitManualModal({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  // Compute active balance per account (latest entry per distinct account name)
+  const latestBalancesMap = new Map<string, FinancialAccountBalance>();
+  for (const item of balanceHistory) {
+    const key = (item.name || "").trim().toLowerCase();
+    if (key && !latestBalancesMap.has(key)) {
+      latestBalancesMap.set(key, item);
+    }
+  }
+  const currentAccounts = Array.from(latestBalancesMap.values());
+  const totalCurrentBalance = currentAccounts.reduce(
+    (acc, curr) => acc + (Number(curr.balance) || 0),
+    0,
+  );
 
   // 1. Submit Balance Entry (preserves history)
   const handleAddBalance = async (e: React.FormEvent) => {
@@ -139,18 +157,18 @@ export function CockpitManualModal({
       setIsLoading(true);
       setErrorMsg(null);
       await createAccountBalance({
-        name: balanceName,
+        name: balanceName.trim(),
         balance: num,
         accountType: balanceType,
         referenceDate: balanceDate,
-        notes: balanceNotes || undefined,
+        notes: balanceNotes.trim() || undefined,
       });
 
       const updatedHist = await fetchAccountBalancesHistory();
-      setBalanceHistory(updatedHist);
+      setBalanceHistory(updatedHist || []);
       setBalanceAmount("");
       setBalanceNotes("");
-      setSuccessMsg(`Saldo de ${balanceName} registrado com sucesso (histórico preservado).`);
+      setSuccessMsg(`Saldo de "${balanceName}" registrado com sucesso (histórico preservado).`);
       onSuccess();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao salvar saldo.");
@@ -167,7 +185,7 @@ export function CockpitManualModal({
       setErrorMsg("Valor inválido para o recebível.");
       return;
     }
-    if (!recDescription) {
+    if (!recDescription.trim()) {
       setErrorMsg("Descrição obrigatória.");
       return;
     }
@@ -176,16 +194,16 @@ export function CockpitManualModal({
       setIsLoading(true);
       setErrorMsg(null);
       await createManualReceivable({
-        description: recDescription,
+        description: recDescription.trim(),
         source: recSource,
         amount: num,
         dueDate: recDueDate,
         confidence: recConfidence,
-        notes: recNotes || undefined,
+        notes: recNotes.trim() || undefined,
       });
 
       const updated = await fetchManualReceivables();
-      setReceivablesList(updated);
+      setReceivablesList(updated || []);
       setRecDescription("");
       setRecAmount("");
       setRecNotes("");
@@ -206,7 +224,7 @@ export function CockpitManualModal({
       setIsLoading(true);
       await updateManualReceivable(id, { status: newStatus });
       const updated = await fetchManualReceivables();
-      setReceivablesList(updated);
+      setReceivablesList(updated || []);
       onSuccess();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao atualizar status.");
@@ -220,7 +238,7 @@ export function CockpitManualModal({
       setIsLoading(true);
       await deleteManualReceivable(id);
       const updated = await fetchManualReceivables();
-      setReceivablesList(updated);
+      setReceivablesList(updated || []);
       onSuccess();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao excluir recebível.");
@@ -237,7 +255,7 @@ export function CockpitManualModal({
       setErrorMsg("Valor inválido para a conta a pagar.");
       return;
     }
-    if (!payDescription) {
+    if (!payDescription.trim()) {
       setErrorMsg("Descrição obrigatória.");
       return;
     }
@@ -246,23 +264,23 @@ export function CockpitManualModal({
       setIsLoading(true);
       setErrorMsg(null);
       await createManualPayable({
-        description: payDescription,
+        description: payDescription.trim(),
         category: payCategory,
         amount: num,
         dueDate: payDueDate,
         confidence: payConfidence,
-        notes: payNotes || undefined,
+        notes: payNotes.trim() || undefined,
       });
 
       const updated = await fetchManualPayables();
-      setPayablesList(updated);
+      setPayablesList(updated || []);
       setPayDescription("");
       setPayAmount("");
       setPayNotes("");
       setSuccessMsg("Conta a pagar manual cadastrada com sucesso.");
       onSuccess();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Erro ao cadastrar conta a pagar.");
+      setErrorMsg(err instanceof Error ? err.message : "Erro ao cadastrar pagamento.");
     } finally {
       setIsLoading(false);
     }
@@ -276,7 +294,7 @@ export function CockpitManualModal({
       setIsLoading(true);
       await updateManualPayable(id, { status: newStatus });
       const updated = await fetchManualPayables();
-      setPayablesList(updated);
+      setPayablesList(updated || []);
       onSuccess();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao atualizar status.");
@@ -290,7 +308,7 @@ export function CockpitManualModal({
       setIsLoading(true);
       await deleteManualPayable(id);
       const updated = await fetchManualPayables();
-      setPayablesList(updated);
+      setPayablesList(updated || []);
       onSuccess();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao excluir conta a pagar.");
@@ -327,19 +345,24 @@ export function CockpitManualModal({
   };
 
   return (
-    <div className="tp-modal-backdrop" onClick={onClose}>
+    <div className="tp-modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
       <div
-        className="tp-modal tp-modal-cockpit-update"
+        className="tp-modal-card tp-modal-cockpit-update"
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
         aria-label="Atualizar Posição Financeira"
       >
         {/* Modal Header */}
         <div className="tp-modal-header">
           <div className="tp-modal-title-group">
-            <h2 className="tp-modal-title">Atualizar Posição Financeira</h2>
-            <div className="tp-modal-subtitle-wrap">
-              <Clock size={13} className="tp-text-muted" />
+            <div className="tp-cockpit-modal-title-row">
+              <h2 className="tp-modal-title">Atualizar Posição Financeira</h2>
+              <span className="tp-badge tp-badge-wine">MANUAL</span>
+            </div>
+            <p className="tp-modal-subtitle">
+              Informe saldos e compromissos que não vêm automaticamente do TagPlus.
+            </p>
+            <div className="tp-modal-last-update">
+              <Clock size={12} className="tp-text-muted" />
               <span>
                 Última atualização manual:{" "}
                 <strong>
@@ -354,45 +377,45 @@ export function CockpitManualModal({
             type="button"
             className="tp-btn-close"
             onClick={onClose}
-            aria-label="Fechar modal"
+            aria-label="Fechar"
           >
             <X size={18} />
           </button>
         </div>
 
-        {/* Modal Nav Tabs */}
-        <div className="tp-modal-tabs">
+        {/* Modal Nav Tabs (Clean, Wrapped, No horizontal scrollbar) */}
+        <div className="tp-cockpit-modal-tabs">
           <button
             type="button"
-            className={`tp-modal-tab-btn ${activeTab === "balances" ? "is-active" : ""}`}
+            className={`tp-cockpit-modal-tab-btn ${activeTab === "balances" ? "is-active" : ""}`}
             onClick={() => setActiveTab("balances")}
           >
             <Wallet size={15} />
-            <span>Saldos Bancários / Caixa</span>
+            <span>1. Saldos Bancários e Caixa</span>
           </button>
           <button
             type="button"
-            className={`tp-modal-tab-btn ${activeTab === "receivables" ? "is-active" : ""}`}
+            className={`tp-cockpit-modal-tab-btn ${activeTab === "receivables" ? "is-active" : ""}`}
             onClick={() => setActiveTab("receivables")}
           >
             <ArrowDownLeft size={15} />
-            <span>Cartão & Recebíveis Manuais</span>
+            <span>2. Cartão e Recebíveis</span>
           </button>
           <button
             type="button"
-            className={`tp-modal-tab-btn ${activeTab === "payables" ? "is-active" : ""}`}
+            className={`tp-cockpit-modal-tab-btn ${activeTab === "payables" ? "is-active" : ""}`}
             onClick={() => setActiveTab("payables")}
           >
             <ArrowUpRight size={15} />
-            <span>Contas a Pagar Manuais</span>
+            <span>3. Contas a Pagar</span>
           </button>
           <button
             type="button"
-            className={`tp-modal-tab-btn ${activeTab === "settings" ? "is-active" : ""}`}
+            className={`tp-cockpit-modal-tab-btn ${activeTab === "settings" ? "is-active" : ""}`}
             onClick={() => setActiveTab("settings")}
           >
             <Settings2 size={15} />
-            <span>Reserva & Parâmetros</span>
+            <span>4. Reserva e Parâmetros</span>
           </button>
         </div>
 
@@ -411,41 +434,85 @@ export function CockpitManualModal({
         )}
 
         {/* Modal Body */}
-        <div className="tp-modal-body">
-          {/* TAB 1: SALDOS BANCÁRIOS */}
+        <div className="tp-modal-body tp-cockpit-modal-body">
+          {/* ========================================================
+              TAB 1: SALDOS BANCÁRIOS E CAIXA
+              ======================================================== */}
           {activeTab === "balances" && (
-            <div className="tp-modal-pane">
-              <form onSubmit={handleAddBalance} className="tp-compact-form">
-                <h4 className="tp-form-section-title">Registrar Novo Saldo de Conta</h4>
-                <div className="tp-form-grid-3">
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Nome da Conta / Banco</label>
+            <div className="tp-cockpit-tab-pane">
+              <div className="tp-cockpit-pane-intro">
+                <p className="tp-cockpit-intro-text">
+                  Informe o saldo atual disponível em cada conta. O valor compõe o <strong>Caixa Disponível Hoje</strong>.
+                </p>
+                <div className="tp-cockpit-source-tag">
+                  <span className="tp-badge tp-badge-wine">MANUAL • Banco / Caixa / Outros</span>
+                </div>
+              </div>
+
+              {/* Form de Cadastro de Saldo */}
+              <form onSubmit={handleAddBalance} className="tp-cockpit-form-card">
+                <div className="tp-form-header-row">
+                  <h4 className="tp-form-card-title">Registrar Saldo de Conta</h4>
+                  <div className="tp-form-quick-pills">
+                    <span className="tp-pill-label">Sugestões:</span>
+                    {["Bradesco", "Inter", "Mercado Livre", "Dinheiro"].map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        className="tp-pill-btn"
+                        onClick={() => {
+                          setBalanceName(name);
+                          if (name === "Dinheiro") setBalanceType("CASH");
+                          else setBalanceType("BANK");
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tp-cockpit-form-grid">
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Nome da Conta / Banco *</label>
                     <input
                       type="text"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={balanceName}
                       onChange={(e) => setBalanceName(e.target.value)}
-                      placeholder="Ex: Bradesco, Inter, Caixa Dinheiro"
+                      placeholder="Ex: Bradesco, Inter, Dinheiro"
                       required
                     />
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Saldo Atual (R$)</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Tipo de Conta</label>
+                    <select
+                      className="tp-cockpit-select"
+                      value={balanceType}
+                      onChange={(e) => setBalanceType(e.target.value)}
+                    >
+                      <option value="BANK">Conta bancária</option>
+                      <option value="CASH">Dinheiro em caixa</option>
+                      <option value="OTHER">Outro</option>
+                    </select>
+                  </div>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Saldo Atual (R$) *</label>
                     <input
                       type="number"
                       step="0.01"
-                      className="tp-input"
+                      className="tp-cockpit-input tp-input-bold"
                       value={balanceAmount}
                       onChange={(e) => setBalanceAmount(e.target.value)}
                       placeholder="0,00"
                       required
                     />
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Data de Referência</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Data de Referência *</label>
                     <input
                       type="date"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={balanceDate}
                       onChange={(e) => setBalanceDate(e.target.value)}
                       required
@@ -453,77 +520,72 @@ export function CockpitManualModal({
                   </div>
                 </div>
 
-                <div className="tp-form-row">
-                  <div className="tp-form-group tp-flex-1">
-                    <label className="tp-form-label">Tipo de Conta</label>
-                    <select
-                      className="tp-select"
-                      value={balanceType}
-                      onChange={(e) => setBalanceType(e.target.value)}
-                    >
-                      <option value="BANK">Conta Bancária Corrente</option>
-                      <option value="INVESTMENT">Aplicação / Investimento Liquidez</option>
-                      <option value="CASH">Dinheiro Físico em Caixa</option>
-                      <option value="OTHER">Outro</option>
-                    </select>
-                  </div>
-                  <div className="tp-form-group tp-flex-2">
-                    <label className="tp-form-label">Observações (opcional)</label>
-                    <input
-                      type="text"
-                      className="tp-input"
-                      value={balanceNotes}
-                      onChange={(e) => setBalanceNotes(e.target.value)}
-                      placeholder="Ex: Posição do extrato fechado"
-                    />
-                  </div>
+                <div className="tp-form-field tp-mt-2">
+                  <label className="tp-field-label">Observação (opcional)</label>
+                  <input
+                    type="text"
+                    className="tp-cockpit-input"
+                    value={balanceNotes}
+                    onChange={(e) => setBalanceNotes(e.target.value)}
+                    placeholder="Ex: Extrato conferido após fechamento"
+                  />
                 </div>
 
-                <button
-                  type="submit"
-                  className="tp-btn-primary tp-btn-sm"
-                  disabled={isLoading}
-                >
-                  <Plus size={14} />
-                  <span>Salvar Saldo (Preservar Histórico)</span>
-                </button>
+                <div className="tp-form-actions">
+                  <button
+                    type="submit"
+                    className="tp-btn-primary tp-btn-sm"
+                    disabled={isLoading}
+                  >
+                    <Plus size={14} />
+                    <span>SALVAR SALDO</span>
+                  </button>
+                </div>
               </form>
 
-              {/* Balance History List */}
-              <div className="tp-sub-list-card">
-                <div className="tp-sub-list-header">
-                  <History size={14} />
-                  <span>Histórico Recente de Saldos Registrados</span>
+              {/* Seção: Saldos Atuais por Conta */}
+              <div className="tp-cockpit-sub-card">
+                <div className="tp-sub-card-header">
+                  <div className="tp-sub-card-title-group">
+                    <Wallet size={16} className="tp-text-cyan" />
+                    <h4 className="tp-sub-card-title">Saldos Atuais</h4>
+                  </div>
+                  <div className="tp-badge tp-badge-cyan">
+                    Total em Caixa: <strong>{formatCurrency(totalCurrentBalance)}</strong>
+                  </div>
                 </div>
-                <div className="tp-sub-list-table-wrap">
-                  <table className="tp-table tp-table-compact">
+
+                <div className="tp-cockpit-table-wrap">
+                  <table className="tp-cockpit-table">
                     <thead>
                       <tr>
                         <th>Conta</th>
-                        <th>Data Ref.</th>
                         <th>Tipo</th>
-                        <th className="tp-th-right">Saldo</th>
-                        <th>Registrado em</th>
+                        <th>Data Ref.</th>
+                        <th className="tp-th-right">Saldo Atual</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {balanceHistory.length === 0 ? (
+                      {currentAccounts.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="tp-text-center tp-text-muted">
-                            Nenhum saldo bancário registrado ainda.
+                          <td colSpan={4} className="tp-text-center tp-text-muted">
+                            Nenhum saldo cadastrado ainda. Use o formulário acima para registrar suas contas.
                           </td>
                         </tr>
                       ) : (
-                        balanceHistory.slice(0, 15).map((b) => (
+                        currentAccounts.map((b) => (
                           <tr key={b.id}>
-                            <td className="tp-fw-semibold">{b.name}</td>
-                            <td>{b.referenceDate}</td>
-                            <td className="tp-text-muted">{b.accountType}</td>
-                            <td className="tp-th-right tp-fw-bold">
-                              {formatCurrency(b.balance)}
-                            </td>
+                            <td className="tp-fw-bold">{b.name}</td>
                             <td className="tp-text-muted">
-                              {new Date(b.createdAt).toLocaleString("pt-BR")}
+                              {b.accountType === "BANK"
+                                ? "Conta bancária"
+                                : b.accountType === "CASH"
+                                ? "Dinheiro em caixa"
+                                : "Outro"}
+                            </td>
+                            <td>{b.referenceDate}</td>
+                            <td className="tp-th-right tp-fw-bold tp-text-cyan">
+                              {formatCurrency(b.balance)}
                             </td>
                           </tr>
                         ))
@@ -532,161 +594,257 @@ export function CockpitManualModal({
                   </table>
                 </div>
               </div>
+
+              {/* Seção Secundária: Histórico Recente */}
+              {balanceHistory.length > 0 && (
+                <div className="tp-cockpit-sub-card tp-sub-card-secondary tp-mt-3">
+                  <div className="tp-sub-card-header">
+                    <div className="tp-sub-card-title-group">
+                      <History size={14} className="tp-text-muted" />
+                      <h5 className="tp-sub-card-title tp-text-muted">Histórico Recente de Lançamentos</h5>
+                    </div>
+                  </div>
+                  <div className="tp-cockpit-table-wrap">
+                    <table className="tp-cockpit-table tp-table-dim">
+                      <thead>
+                        <tr>
+                          <th>Conta</th>
+                          <th>Data Ref.</th>
+                          <th>Registrado em</th>
+                          <th className="tp-th-right">Saldo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {balanceHistory.slice(0, 10).map((b) => (
+                          <tr key={b.id}>
+                            <td>{b.name}</td>
+                            <td>{b.referenceDate}</td>
+                            <td className="tp-text-muted">
+                              {new Date(b.createdAt).toLocaleString("pt-BR")}
+                            </td>
+                            <td className="tp-th-right">{formatCurrency(b.balance)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* TAB 2: RECEBÍVEIS MANUAIS / CARTÃO */}
+          {/* ========================================================
+              TAB 2: CARTÃO E RECEBÍVEIS MANUAIS
+              ======================================================== */}
           {activeTab === "receivables" && (
-            <div className="tp-modal-pane">
-              <form onSubmit={handleAddReceivable} className="tp-compact-form">
-                <h4 className="tp-form-section-title">
-                  Lançar Recebível Manual (ex: Cartão, Venda Direta)
-                </h4>
-                <div className="tp-form-grid-3">
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Descrição</label>
+            <div className="tp-cockpit-tab-pane">
+              <div className="tp-cockpit-pane-intro">
+                <p className="tp-cockpit-intro-text">
+                  Lançar valores futuros que <strong>NÃO vêm do TagPlus</strong> (maquininha de cartão, Mercado Pago, Stone, PagSeguro e outros).
+                </p>
+                <div className="tp-cockpit-source-tag">
+                  <span className="tp-badge tp-badge-wine">MANUAL • Não integrado ao TagPlus</span>
+                </div>
+              </div>
+
+              {/* Form de Cadastro de Recebível */}
+              <form onSubmit={handleAddReceivable} className="tp-cockpit-form-card">
+                <div className="tp-form-header-row">
+                  <h4 className="tp-form-card-title">Adicionar Recebível Futuro</h4>
+                  <div className="tp-form-quick-pills">
+                    <span className="tp-pill-label">Exemplos:</span>
+                    {["Maquininha Stone", "Mercado Pago", "PagSeguro", "Venda Direta"].map((ex) => (
+                      <button
+                        key={ex}
+                        type="button"
+                        className="tp-pill-btn"
+                        onClick={() => {
+                          setRecDescription(ex);
+                          if (ex.includes("Maquininha") || ex.includes("Cartão")) setRecSource("CARD");
+                          else setRecSource("MANUAL");
+                        }}
+                      >
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tp-cockpit-form-grid">
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Descrição *</label>
                     <input
                       type="text"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={recDescription}
                       onChange={(e) => setRecDescription(e.target.value)}
-                      placeholder="Ex: Cartão Stone Previsto, Adiantamento"
+                      placeholder="Ex: Maquininha Stone, Antecipação Mercado Pago"
                       required
                     />
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Origem</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Origem</label>
                     <select
-                      className="tp-select"
+                      className="tp-cockpit-select"
                       value={recSource}
                       onChange={(e) => setRecSource(e.target.value)}
                     >
-                      <option value="CARD">Cartão a Receber</option>
-                      <option value="MANUAL">Manual / Negociação Direta</option>
-                      <option value="OTHER">Outro</option>
+                      <option value="CARD">Maquininha de cartão</option>
+                      <option value="MANUAL">Mercado Pago / Stone / Outros</option>
+                      <option value="OTHER">Outros recebimentos</option>
                     </select>
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Valor (R$)</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Valor (R$) *</label>
                     <input
                       type="number"
                       step="0.01"
-                      className="tp-input"
+                      className="tp-cockpit-input tp-input-bold"
                       value={recAmount}
                       onChange={(e) => setRecAmount(e.target.value)}
                       placeholder="0,00"
                       required
                     />
                   </div>
-                </div>
-
-                <div className="tp-form-row">
-                  <div className="tp-form-group tp-flex-1">
-                    <label className="tp-form-label">Data de Vencimento Previsto</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Data Prevista de Recebimento *</label>
                     <input
                       type="date"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={recDueDate}
                       onChange={(e) => setRecDueDate(e.target.value)}
                       required
                     />
                   </div>
-                  <div className="tp-form-group tp-flex-1">
-                    <label className="tp-form-label">Nível de Confiança</label>
+                </div>
+
+                <div className="tp-cockpit-form-grid tp-grid-2 tp-mt-2">
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Nível de Confiança</label>
                     <select
-                      className="tp-select"
+                      className="tp-cockpit-select"
                       value={recConfidence}
-                      onChange={(e) =>
-                        setRecConfidence(e.target.value as ConfidenceLevel)
-                      }
+                      onChange={(e) => setRecConfidence(e.target.value as ConfidenceLevel)}
                     >
-                      <option value="EXPECTED">Previsto (Normal)</option>
-                      <option value="CONFIRMED">Confirmado</option>
-                      <option value="ESTIMATED">Estimado</option>
+                      <option value="CONFIRMED">Confirmado (100% garantido)</option>
+                      <option value="EXPECTED">Previsto (alta probabilidade)</option>
+                      <option value="ESTIMATED">Estimado (tendência comercial)</option>
                     </select>
+                  </div>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Observação (opcional)</label>
+                    <input
+                      type="text"
+                      className="tp-cockpit-input"
+                      value={recNotes}
+                      onChange={(e) => setRecNotes(e.target.value)}
+                      placeholder="Ex: Parcelado em 3x na Stone"
+                    />
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="tp-btn-primary tp-btn-sm"
-                  disabled={isLoading}
-                >
-                  <Plus size={14} />
-                  <span>Cadastrar Recebível Manual</span>
-                </button>
+                <div className="tp-form-actions">
+                  <button
+                    type="submit"
+                    className="tp-btn-primary tp-btn-sm"
+                    disabled={isLoading}
+                  >
+                    <Plus size={14} />
+                    <span>ADICIONAR RECEBÍVEL</span>
+                  </button>
+                </div>
               </form>
 
-              {/* Receivables List */}
-              <div className="tp-sub-list-card">
-                <div className="tp-sub-list-header">
-                  <span>Recebíveis Manuais Ativos e Histórico</span>
+              {/* Lista: Recebíveis Manuais em Aberto */}
+              <div className="tp-cockpit-sub-card">
+                <div className="tp-sub-card-header">
+                  <div className="tp-sub-card-title-group">
+                    <CreditCard size={16} className="tp-text-emerald" />
+                    <h4 className="tp-sub-card-title">Recebíveis Manuais em Aberto</h4>
+                  </div>
+                  <span className="tp-badge tp-badge-muted">
+                    {receivablesList.filter((r) => r.status === "OPEN").length} pendente(s)
+                  </span>
                 </div>
-                <div className="tp-sub-list-table-wrap">
-                  <table className="tp-table tp-table-compact">
+
+                <div className="tp-cockpit-table-wrap">
+                  <table className="tp-cockpit-table">
                     <thead>
                       <tr>
                         <th>Descrição</th>
                         <th>Origem</th>
-                        <th>Vencimento</th>
+                        <th>Previsão</th>
+                        <th>Confiança</th>
                         <th className="tp-th-right">Valor</th>
-                        <th>Status</th>
+                        <th className="tp-th-center">Status</th>
                         <th className="tp-th-center">Ações</th>
                       </tr>
                     </thead>
                     <tbody>
                       {receivablesList.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="tp-text-center tp-text-muted">
-                            Nenhum recebível manual cadastrado.
+                          <td colSpan={7} className="tp-text-center tp-text-muted">
+                            Nenhum recebível manual cadastrado. Lance valores de cartões ou plataformas acima.
                           </td>
                         </tr>
                       ) : (
                         receivablesList.map((r) => (
                           <tr key={r.id}>
-                            <td className="tp-fw-semibold">{r.description}</td>
-                            <td>{r.source}</td>
-                            <td>{r.dueDate}</td>
-                            <td className="tp-th-right tp-fw-bold tp-text-emerald">
-                              {formatCurrency(r.amount)}
+                            <td className="tp-fw-bold">{r.description}</td>
+                            <td className="tp-text-muted">
+                              {r.source === "CARD" ? "Cartão" : r.source === "MANUAL" ? "Manual" : "Outro"}
                             </td>
+                            <td>{r.dueDate}</td>
                             <td>
                               <span
                                 className={`tp-badge ${
-                                  r.status === "OPEN"
+                                  r.confidence === "CONFIRMED"
                                     ? "tp-badge-success"
-                                    : r.status === "RECEIVED"
-                                    ? "tp-badge-info"
-                                    : "tp-badge-danger"
+                                    : r.confidence === "EXPECTED"
+                                    ? "tp-badge-cyan"
+                                    : "tp-badge-warning"
                                 }`}
                               >
-                                {r.status}
+                                {r.confidence === "CONFIRMED"
+                                  ? "Confirmado"
+                                  : r.confidence === "EXPECTED"
+                                  ? "Previsto"
+                                  : "Estimado"}
+                              </span>
+                            </td>
+                            <td className="tp-th-right tp-fw-bold tp-text-emerald">
+                              {formatCurrency(r.amount)}
+                            </td>
+                            <td className="tp-th-center">
+                              <span
+                                className={`tp-badge ${
+                                  r.status === "RECEIVED" ? "tp-badge-success" : "tp-badge-muted"
+                                }`}
+                              >
+                                {r.status === "RECEIVED" ? "Recebido" : "Pendente"}
                               </span>
                             </td>
                             <td className="tp-th-center">
-                              {r.status === "OPEN" && (
+                              <div className="tp-table-actions">
+                                {r.status === "OPEN" && (
+                                  <button
+                                    type="button"
+                                    className="tp-btn-icon-xs tp-text-emerald"
+                                    title="Marcar como Recebido"
+                                    onClick={() => handleUpdateReceivableStatus(r.id, "RECEIVED")}
+                                  >
+                                    <Check size={14} />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className="tp-btn-icon-xs"
-                                  title="Marcar como Recebido"
-                                  onClick={() =>
-                                    void handleUpdateReceivableStatus(
-                                      r.id,
-                                      "RECEIVED",
-                                    )
-                                  }
+                                  className="tp-btn-icon-xs tp-text-rose"
+                                  title="Excluir recebível"
+                                  onClick={() => handleDeleteReceivable(r.id)}
                                 >
-                                  <Check size={13} className="tp-text-emerald" />
+                                  <Trash2 size={14} />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className="tp-btn-icon-xs"
-                                title="Excluir"
-                                onClick={() => void handleDeleteReceivable(r.id)}
-                              >
-                                <Trash2 size={13} className="tp-text-rose" />
-                              </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -698,157 +856,218 @@ export function CockpitManualModal({
             </div>
           )}
 
-          {/* TAB 3: CONTAS A PAGAR MANUAIS */}
+          {/* ========================================================
+              TAB 3: CONTAS A PAGAR MANUAIS
+              ======================================================== */}
           {activeTab === "payables" && (
-            <div className="tp-modal-pane">
-              <form onSubmit={handleAddPayable} className="tp-compact-form">
-                <h4 className="tp-form-section-title">
-                  Lançar Conta a Pagar Manual (Fora do TagPlus)
-                </h4>
-                <div className="tp-form-grid-3">
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Descrição</label>
+            <div className="tp-cockpit-tab-pane">
+              <div className="tp-cockpit-pane-intro">
+                <p className="tp-cockpit-intro-text">
+                  Para compromissos que <strong>não vêm automaticamente do TagPlus</strong> (aluguel, pró-labore, parcelamentos, impostos sem título).
+                </p>
+                <div className="tp-cockpit-source-tag">
+                  <span className="tp-badge tp-badge-wine">MANUAL • Compromissos Extrabancários</span>
+                </div>
+              </div>
+
+              {/* Form de Cadastro de Conta a Pagar */}
+              <form onSubmit={handleAddPayable} className="tp-cockpit-form-card">
+                <div className="tp-form-header-row">
+                  <h4 className="tp-form-card-title">Adicionar Conta a Pagar Manual</h4>
+                  <div className="tp-form-quick-pills">
+                    <span className="tp-pill-label">Exemplos:</span>
+                    {["Aluguel", "Pró-Labore Sócios", "DAS Simples", "Honorários Contábeis"].map((ex) => (
+                      <button
+                        key={ex}
+                        type="button"
+                        className="tp-pill-btn"
+                        onClick={() => {
+                          setPayDescription(ex);
+                          if (ex.includes("DAS")) setPayCategory("Impostos");
+                          else setPayCategory("Custos Fixos");
+                        }}
+                      >
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tp-cockpit-form-grid">
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Descrição *</label>
                     <input
                       type="text"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={payDescription}
                       onChange={(e) => setPayDescription(e.target.value)}
-                      placeholder="Ex: Empréstimo Bancário, Provisão PLR"
+                      placeholder="Ex: Aluguel Galpão, DAS do Mês"
                       required
                     />
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Categoria</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Categoria</label>
                     <select
-                      className="tp-select"
+                      className="tp-cockpit-select"
                       value={payCategory}
                       onChange={(e) => setPayCategory(e.target.value)}
                     >
                       <option value="Custos Fixos">Custos Fixos / Operacionais</option>
-                      <option value="Fornecedores">Fornecedores</option>
-                      <option value="Impostos">Impostos & Tributos</option>
+                      <option value="Fornecedores">Fornecedores Diretos</option>
+                      <option value="Impostos">Impostos / Tributos</option>
                       <option value="Empréstimos">Empréstimos / Parcelamentos</option>
-                      <option value="Outros">Outras Despesas</option>
+                      <option value="Outros">Outras Saídas</option>
                     </select>
                   </div>
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Valor (R$)</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Valor (R$) *</label>
                     <input
                       type="number"
                       step="0.01"
-                      className="tp-input"
+                      className="tp-cockpit-input tp-input-bold"
                       value={payAmount}
                       onChange={(e) => setPayAmount(e.target.value)}
                       placeholder="0,00"
                       required
                     />
                   </div>
-                </div>
-
-                <div className="tp-form-row">
-                  <div className="tp-form-group tp-flex-1">
-                    <label className="tp-form-label">Data de Vencimento Previsto</label>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Data de Vencimento *</label>
                     <input
                       type="date"
-                      className="tp-input"
+                      className="tp-cockpit-input"
                       value={payDueDate}
                       onChange={(e) => setPayDueDate(e.target.value)}
                       required
                     />
                   </div>
-                  <div className="tp-form-group tp-flex-1">
-                    <label className="tp-form-label">Nível de Confiança</label>
+                </div>
+
+                <div className="tp-cockpit-form-grid tp-grid-2 tp-mt-2">
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Nível de Confiança</label>
                     <select
-                      className="tp-select"
+                      className="tp-cockpit-select"
                       value={payConfidence}
-                      onChange={(e) =>
-                        setPayConfidence(e.target.value as ConfidenceLevel)
-                      }
+                      onChange={(e) => setPayConfidence(e.target.value as ConfidenceLevel)}
                     >
-                      <option value="EXPECTED">Previsto (Normal)</option>
-                      <option value="CONFIRMED">Confirmado</option>
-                      <option value="ESTIMATED">Estimado</option>
+                      <option value="CONFIRMED">Confirmado (valor exato / boleto)</option>
+                      <option value="EXPECTED">Previsto (recorrente)</option>
+                      <option value="ESTIMATED">Estimado (projeção aproximada)</option>
                     </select>
+                  </div>
+                  <div className="tp-form-field">
+                    <label className="tp-field-label">Observação (opcional)</label>
+                    <input
+                      type="text"
+                      className="tp-cockpit-input"
+                      value={payNotes}
+                      onChange={(e) => setPayNotes(e.target.value)}
+                      placeholder="Ex: Vencimento todo dia 10"
+                    />
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="tp-btn-primary tp-btn-sm"
-                  disabled={isLoading}
-                >
-                  <Plus size={14} />
-                  <span>Cadastrar Conta a Pagar</span>
-                </button>
+                <div className="tp-form-actions">
+                  <button
+                    type="submit"
+                    className="tp-btn-primary tp-btn-sm"
+                    disabled={isLoading}
+                  >
+                    <Plus size={14} />
+                    <span>ADICIONAR CONTA A PAGAR</span>
+                  </button>
+                </div>
               </form>
 
-              {/* Payables List */}
-              <div className="tp-sub-list-card">
-                <div className="tp-sub-list-header">
-                  <span>Contas a Pagar Manuais Ativas e Histórico</span>
+              {/* Lista: Contas a Pagar Manuais em Aberto */}
+              <div className="tp-cockpit-sub-card">
+                <div className="tp-sub-card-header">
+                  <div className="tp-sub-card-title-group">
+                    <Building2 size={16} className="tp-text-rose" />
+                    <h4 className="tp-sub-card-title">Contas a Pagar Manuais em Aberto</h4>
+                  </div>
+                  <span className="tp-badge tp-badge-muted">
+                    {payablesList.filter((p) => p.status === "OPEN").length} pendente(s)
+                  </span>
                 </div>
-                <div className="tp-sub-list-table-wrap">
-                  <table className="tp-table tp-table-compact">
+
+                <div className="tp-cockpit-table-wrap">
+                  <table className="tp-cockpit-table">
                     <thead>
                       <tr>
                         <th>Descrição</th>
                         <th>Categoria</th>
                         <th>Vencimento</th>
+                        <th>Confiança</th>
                         <th className="tp-th-right">Valor</th>
-                        <th>Status</th>
+                        <th className="tp-th-center">Status</th>
                         <th className="tp-th-center">Ações</th>
                       </tr>
                     </thead>
                     <tbody>
                       {payablesList.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="tp-text-center tp-text-muted">
-                            Nenhuma conta a pagar manual cadastrada.
+                          <td colSpan={7} className="tp-text-center tp-text-muted">
+                            Nenhuma conta manual cadastrada. Lance despesas fixas ou parcelamentos acima.
                           </td>
                         </tr>
                       ) : (
                         payablesList.map((p) => (
                           <tr key={p.id}>
-                            <td className="tp-fw-semibold">{p.description}</td>
-                            <td>{p.category}</td>
+                            <td className="tp-fw-bold">{p.description}</td>
+                            <td className="tp-text-muted">{p.category}</td>
                             <td>{p.dueDate}</td>
-                            <td className="tp-th-right tp-fw-bold tp-text-rose">
-                              {formatCurrency(p.amount)}
-                            </td>
                             <td>
                               <span
                                 className={`tp-badge ${
-                                  p.status === "OPEN"
-                                    ? "tp-badge-warning"
-                                    : p.status === "PAID"
+                                  p.confidence === "CONFIRMED"
                                     ? "tp-badge-success"
-                                    : "tp-badge-danger"
+                                    : p.confidence === "EXPECTED"
+                                    ? "tp-badge-cyan"
+                                    : "tp-badge-warning"
                                 }`}
                               >
-                                {p.status}
+                                {p.confidence === "CONFIRMED"
+                                  ? "Confirmado"
+                                  : p.confidence === "EXPECTED"
+                                  ? "Previsto"
+                                  : "Estimado"}
+                              </span>
+                            </td>
+                            <td className="tp-th-right tp-fw-bold tp-text-rose">
+                              {formatCurrency(p.amount)}
+                            </td>
+                            <td className="tp-th-center">
+                              <span
+                                className={`tp-badge ${
+                                  p.status === "PAID" ? "tp-badge-success" : "tp-badge-muted"
+                                }`}
+                              >
+                                {p.status === "PAID" ? "Pago" : "Pendente"}
                               </span>
                             </td>
                             <td className="tp-th-center">
-                              {p.status === "OPEN" && (
+                              <div className="tp-table-actions">
+                                {p.status === "OPEN" && (
+                                  <button
+                                    type="button"
+                                    className="tp-btn-icon-xs tp-text-emerald"
+                                    title="Marcar como Pago"
+                                    onClick={() => handleUpdatePayableStatus(p.id, "PAID")}
+                                  >
+                                    <Check size={14} />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className="tp-btn-icon-xs"
-                                  title="Marcar como Pago"
-                                  onClick={() =>
-                                    void handleUpdatePayableStatus(p.id, "PAID")
-                                  }
+                                  className="tp-btn-icon-xs tp-text-rose"
+                                  title="Excluir conta"
+                                  onClick={() => handleDeletePayable(p.id)}
                                 >
-                                  <Check size={13} className="tp-text-emerald" />
+                                  <Trash2 size={14} />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className="tp-btn-icon-xs"
-                                title="Excluir"
-                                onClick={() => void handleDeletePayable(p.id)}
-                              >
-                                <Trash2 size={13} className="tp-text-rose" />
-                              </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -860,83 +1079,126 @@ export function CockpitManualModal({
             </div>
           )}
 
-          {/* TAB 4: CONFIGURAÇÕES E RESERVA */}
+          {/* ========================================================
+              TAB 4: RESERVA E PARÂMETROS
+              ======================================================== */}
           {activeTab === "settings" && (
-            <div className="tp-modal-pane">
-              <form onSubmit={handleSaveSettings} className="tp-compact-form">
-                <h4 className="tp-form-section-title">
-                  Parâmetros de Governança do Cockpit Financeiro
-                </h4>
+            <div className="tp-cockpit-tab-pane">
+              <div className="tp-cockpit-pane-intro">
+                <p className="tp-cockpit-intro-text">
+                  Configure as premissas de segurança e horizontes operacionais que guiam os cálculos do Cockpit.
+                </p>
+                <div className="tp-cockpit-source-tag">
+                  <span className="tp-badge tp-badge-blue">PARÂMETROS • Regras de Decisão</span>
+                </div>
+              </div>
 
-                <div className="tp-form-grid-3">
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">
-                      Reserva Mínima Operacional (R$)
-                    </label>
-                    <input
-                      type="number"
-                      step="1000"
-                      min="0"
-                      className="tp-input"
-                      value={minReserve}
-                      onChange={(e) => setMinReserve(e.target.value)}
-                      required
-                    />
-                    <span className="tp-form-hint">
-                      Meta intocável para cálculo da capacidade segura
-                    </span>
+              <form onSubmit={handleSaveSettings} className="tp-cockpit-form-card">
+                <div className="tp-cockpit-settings-stack">
+                  {/* Campo: Reserva Mínima */}
+                  <div className="tp-setting-item-box">
+                    <div className="tp-setting-info">
+                      <div className="tp-setting-title-row">
+                        <ShieldCheck size={16} className="tp-text-cyan" />
+                        <label className="tp-setting-title">Reserva Mínima Operacional (R$)</label>
+                      </div>
+                      <p className="tp-setting-desc">
+                        Valor que deve permanecer disponível mesmo após investimentos. É a linha vermelha de proteção do caixa da empresa.
+                      </p>
+                    </div>
+                    <div className="tp-setting-control">
+                      <input
+                        type="number"
+                        step="1000"
+                        className="tp-cockpit-input tp-input-bold tp-input-lg"
+                        value={minReserve}
+                        onChange={(e) => setMinReserve(e.target.value)}
+                        required
+                      />
+                    </div>
                   </div>
 
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">
-                      Custo Fixo Estimado Mensal (R$)
-                    </label>
-                    <input
-                      type="number"
-                      step="1000"
-                      min="0"
-                      className="tp-input"
-                      value={defFixedCost}
-                      onChange={(e) => setDefFixedCost(e.target.value)}
-                      required
-                    />
-                    <span className="tp-form-hint">
-                      Base estimada para meses futuros sem lançamentos
-                    </span>
+                  {/* Campo: Horizonte Padrão */}
+                  <div className="tp-setting-item-box">
+                    <div className="tp-setting-info">
+                      <div className="tp-setting-title-row">
+                        <Clock size={16} className="tp-text-cyan" />
+                        <label className="tp-setting-title">Horizonte Padrão de Projeção</label>
+                      </div>
+                      <p className="tp-setting-desc">
+                        Meses futuros projetados no fluxo de caixa para cálculo do menor saldo e capacidade segura de investimento.
+                      </p>
+                    </div>
+                    <div className="tp-setting-control">
+                      <div className="tp-horizon-btn-group">
+                        <button
+                          type="button"
+                          className={`tp-btn-horizon ${horizonMonths === 3 ? "is-active" : ""}`}
+                          onClick={() => setHorizonMonths(3)}
+                        >
+                          3 Meses
+                        </button>
+                        <button
+                          type="button"
+                          className={`tp-btn-horizon ${horizonMonths === 6 ? "is-active" : ""}`}
+                          onClick={() => setHorizonMonths(6)}
+                        >
+                          6 Meses
+                        </button>
+                        <button
+                          type="button"
+                          className={`tp-btn-horizon ${horizonMonths === 12 ? "is-active" : ""}`}
+                          onClick={() => setHorizonMonths(12)}
+                        >
+                          12 Meses
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="tp-form-group">
-                    <label className="tp-form-label">Horizonte Padrão (Meses)</label>
-                    <select
-                      className="tp-select"
-                      value={horizonMonths}
-                      onChange={(e) => setHorizonMonths(Number(e.target.value))}
-                    >
-                      <option value={3}>3 meses</option>
-                      <option value={6}>6 meses (Padrão)</option>
-                      <option value={12}>12 meses</option>
-                    </select>
+                  {/* Campo: Custo Fixo Estimado */}
+                  <div className="tp-setting-item-box">
+                    <div className="tp-setting-info">
+                      <div className="tp-setting-title-row">
+                        <FileText size={16} className="tp-text-cyan" />
+                        <label className="tp-setting-title">Custo Fixo Mensal Estimado (R$)</label>
+                      </div>
+                      <p className="tp-setting-desc">
+                        Base fixa estimada mensal para meses futuros sem despesas detalhadas lançadas no TagPlus.
+                      </p>
+                    </div>
+                    <div className="tp-setting-control">
+                      <input
+                        type="number"
+                        step="500"
+                        className="tp-cockpit-input tp-input-bold tp-input-lg"
+                        value={defFixedCost}
+                        onChange={(e) => setDefFixedCost(e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="tp-btn-primary tp-btn-sm"
-                  disabled={isLoading}
-                >
-                  <Check size={14} />
-                  <span>Salvar Configurações</span>
-                </button>
+                <div className="tp-form-actions tp-mt-4">
+                  <button
+                    type="submit"
+                    className="tp-btn-primary"
+                    disabled={isLoading}
+                  >
+                    <Check size={16} />
+                    <span>SALVAR PARÂMETROS</span>
+                  </button>
+                </div>
               </form>
             </div>
           )}
         </div>
 
         {/* Modal Footer */}
-        <div className="tp-modal-footer">
+        <div className="tp-modal-footer tp-cockpit-modal-footer">
           <button
             type="button"
-            className="tp-btn-secondary tp-btn-md"
+            className="tp-btn-secondary"
             onClick={onClose}
           >
             Fechar

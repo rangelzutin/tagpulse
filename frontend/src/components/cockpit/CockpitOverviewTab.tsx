@@ -7,8 +7,11 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ShieldCheck,
+  Shield,
   Calendar,
   Layers,
+  Wallet,
+  Clock,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -23,7 +26,11 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { CockpitOverviewResponse } from "../../api/cockpit";
-import { formatCurrency, formatCompactCurrency } from "../../utils/formatters";
+import {
+  formatCurrency,
+  formatCompactCurrency,
+  formatMonthLabel,
+} from "../../utils/formatters";
 
 interface CockpitOverviewTabProps {
   overview: CockpitOverviewResponse;
@@ -175,29 +182,38 @@ export function CockpitOverviewTab({
       <div className="tp-cockpit-kpi-grid">
         {/* Priority 1: Safe Investment Capacity (Hero) */}
         <div className="tp-kpi-card tp-cockpit-hero-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Capacidade Segura de Investir</span>
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Capacidade Segura de Investir</span>
+            <div className="tp-kpi-icon-wrap tp-icon-teal">
+              <ShieldCheck size={16} />
+            </div>
+          </div>
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value tp-text-hero-safe">
+              {formatCurrency(safeInvestmentCapacity)}
+            </span>
+          </div>
+          <div className="tp-kpi-secondary-info">
             <span className="tp-badge tp-badge-success">100% Reserva Preservada</span>
-          </div>
-          <div className="tp-kpi-card-value tp-text-hero-safe">
-            {formatCurrency(safeInvestmentCapacity)}
-          </div>
-          <div className="tp-kpi-card-hint">
-            Valor máximo desembolsável sem violar a reserva operacional no horizonte.
+            <span className="tp-text-muted">até {formatCompactCurrency(minReserve)}</span>
           </div>
         </div>
 
         {/* Priority 2: Available Cash */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Caixa Disponível Hoje</span>
-            <DollarSign size={16} className="tp-text-muted" />
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Caixa Disponível Hoje</span>
+            <div className="tp-kpi-icon-wrap tp-icon-blue">
+              <Wallet size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value">
-            {formatCurrency(availableCash)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value">
+              {formatCurrency(availableCash)}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">
-            Soma dos saldos bancários ativos e dinheiro em caixa
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">Saldos bancários e dinheiro em caixa</span>
           </div>
         </div>
 
@@ -211,120 +227,176 @@ export function CockpitOverviewTab({
               : ""
           }`}
         >
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Menor Saldo Projetado</span>
-            <span className="tp-kpi-sub-badge">{minProjectedBalanceMonth}</span>
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Menor Saldo Projetado</span>
+            <div
+              className={`tp-kpi-icon-wrap ${
+                minProjectedBalance < 0
+                  ? "tp-icon-magenta"
+                  : minProjectedBalance < minReserve
+                  ? "tp-icon-magenta"
+                  : "tp-icon-cyan"
+              }`}
+            >
+              <Calendar size={16} />
+            </div>
           </div>
-          <div
-            className={`tp-kpi-card-value ${
-              minProjectedBalance < 0
-                ? "tp-text-danger"
+          <div className="tp-kpi-value-wrap">
+            <span
+              className={`tp-kpi-value ${
+                minProjectedBalance < 0
+                  ? "tp-text-danger"
+                  : minProjectedBalance < minReserve
+                  ? "tp-text-warning"
+                  : ""
+              }`}
+            >
+              {formatCurrency(minProjectedBalance)}
+            </span>
+          </div>
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-badge tp-badge-muted">
+              {formatMonthLabel(minProjectedBalanceMonth) || minProjectedBalanceMonth || "—"}
+            </span>
+            <span className="tp-text-muted">
+              {minProjectedBalance < 0
+                ? "Déficit previsto"
                 : minProjectedBalance < minReserve
-                ? "tp-text-warning"
-                : ""
-            }`}
-          >
-            {formatCurrency(minProjectedBalance)}
-          </div>
-          <div className="tp-kpi-card-hint">
-            Ponto de maior vulnerabilidade projetado no horizonte
+                ? "Abaixo da reserva"
+                : "Posição estável"}
+            </span>
           </div>
         </div>
 
         {/* Priority 4: Projected Balance 30 Days */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Saldo Projetado 30 Dias</span>
-            <Calendar size={16} className="tp-text-muted" />
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Saldo Projetado 30 Dias</span>
+            <div className="tp-kpi-icon-wrap tp-icon-cyan">
+              <Clock size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value">
-            {formatCurrency(projectedBalance30Days)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value">
+              {formatCurrency(projectedBalance30Days)}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">
-            Posição estimada ao final do primeiro mês do horizonte
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">Estimativa para o final do mês inicial</span>
           </div>
         </div>
 
         {/* Total to Receive */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Total a Receber</span>
-            <ArrowDownLeft size={16} className="tp-text-emerald" />
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Total a Receber</span>
+            <div className="tp-kpi-icon-wrap tp-icon-teal">
+              <ArrowDownLeft size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value tp-text-emerald">
-            {formatCurrency(totalReceivables)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value tp-text-emerald">
+              {formatCurrency(totalReceivables)}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">TagPlus + Recebíveis Manuais / Cartão</div>
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">TagPlus + Recebíveis manuais</span>
+          </div>
         </div>
 
         {/* Total to Pay */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Total a Pagar</span>
-            <ArrowUpRight size={16} className="tp-text-rose" />
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Total a Pagar</span>
+            <div className="tp-kpi-icon-wrap tp-icon-magenta">
+              <ArrowUpRight size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value tp-text-rose">
-            {formatCurrency(totalPayables)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value tp-text-rose">
+              {formatCurrency(totalPayables)}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">TagPlus + Contas a Pagar Manuais</div>
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">TagPlus + Contas a pagar manuais</span>
+          </div>
         </div>
 
         {/* Minimum Operational Reserve */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Reserva Mínima Operacional</span>
-            <ShieldCheck size={16} className="tp-text-indigo" />
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Reserva Mínima Operacional</span>
+            <div className="tp-kpi-icon-wrap tp-icon-indigo">
+              <Shield size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value">
-            {formatCurrency(minReserve)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value">
+              {formatCurrency(minReserve)}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">
-            Colchão de segurança configurado para imprevistos
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">Colchão de segurança configurado</span>
           </div>
         </div>
 
         {/* Month of Highest Cash Pressure */}
         <div className="tp-kpi-card">
-          <div className="tp-kpi-card-header">
-            <span className="tp-kpi-card-title">Mês de Maior Pressão</span>
-            <span className="tp-kpi-sub-badge">{highestPressureMonth}</span>
+          <div className="tp-kpi-header">
+            <span className="tp-kpi-label">Mês de Maior Pressão</span>
+            <div className="tp-kpi-icon-wrap tp-icon-magenta">
+              <AlertTriangle size={16} />
+            </div>
           </div>
-          <div className="tp-kpi-card-value tp-text-rose">
-            {formatCurrency(highestPressureMonthNetFlow)}
+          <div className="tp-kpi-value-wrap">
+            <span className="tp-kpi-value tp-text-rose">
+              {formatMonthLabel(highestPressureMonth) || highestPressureMonth || "—"}
+            </span>
           </div>
-          <div className="tp-kpi-card-hint">
-            Mês com maior déficit líquido (entradas - saídas)
+          <div className="tp-kpi-secondary-info">
+            <span className="tp-text-muted">
+              Saldo projetado: {formatCurrency(highestPressureMonthNetFlow)}
+            </span>
           </div>
         </div>
       </div>
 
       {/* ========================================================
-          2. DETERMINISTIC ALERTS SECTION
+          2. DETERMINISTIC ALERTS SECTION (COMPACT)
           ======================================================== */}
       {alerts && alerts.length > 0 && (
         <div className="tp-cockpit-alerts-container" data-testid="cockpit-alerts">
           <div className="tp-cockpit-section-label">
-            <AlertTriangle size={15} />
-            <span>Alertas Operacionais & Financeiros</span>
+            <AlertTriangle size={14} />
+            <span>Alertas Operacionais &amp; Financeiros</span>
+            <span className="tp-badge tp-badge-muted">{alerts.length}</span>
           </div>
-          <div className="tp-cockpit-alerts-list">
+          <div className="tp-cockpit-alerts-compact-list">
             {alerts.map((alert) => (
               <div
                 key={alert.id}
-                className={`tp-cockpit-alert-item tp-alert-${alert.severity.toLowerCase()}`}
+                className={`tp-cockpit-alert-compact tp-alert-${alert.severity.toLowerCase()}`}
               >
-                <div className="tp-alert-icon">
+                <div className="tp-alert-icon-box">
                   {alert.severity === "DANGER" ? (
-                    <AlertCircle size={18} />
+                    <AlertCircle size={15} />
                   ) : alert.severity === "WARNING" ? (
-                    <AlertTriangle size={18} />
+                    <AlertTriangle size={15} />
                   ) : (
-                    <Info size={18} />
+                    <Info size={15} />
                   )}
                 </div>
-                <div className="tp-alert-content">
-                  <strong className="tp-alert-title">{alert.title}</strong>
-                  <span className="tp-alert-message">{alert.message}</span>
+                <div className="tp-alert-compact-body">
+                  <span className="tp-alert-compact-tag">
+                    {alert.severity === "DANGER"
+                      ? "CRÍTICO"
+                      : alert.severity === "WARNING"
+                      ? "ATENÇÃO"
+                      : "INFO"}
+                  </span>
+                  <strong className="tp-alert-compact-title">{alert.title}</strong>
+                  <span className="tp-alert-compact-sep">—</span>
+                  <span className="tp-alert-compact-message">{alert.message}</span>
                 </div>
               </div>
             ))}
@@ -361,22 +433,26 @@ export function CockpitOverviewTab({
               data={balanceChartData}
               margin={{ top: 15, right: 25, left: 10, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-              <XAxis dataKey="month" stroke="#64748b" tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255, 255, 255, 0.08)" />
+              <XAxis dataKey="month" stroke="#64748b" tickLine={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
               <YAxis
                 stroke="#64748b"
                 tickLine={false}
+                tick={{ fontSize: 11, fill: "#94a3b8" }}
                 tickFormatter={(val: number) => formatCompactCurrency(val)}
               />
               <Tooltip
                 formatter={(val: any) => [formatCurrency(Number(val ?? 0)), "Saldo"]}
                 labelFormatter={(label) => `Mês: ${label}`}
                 contentStyle={{
-                  backgroundColor: "#ffffff",
+                  backgroundColor: "#0d1322",
                   borderRadius: "8px",
-                  border: "1px solid #cbd5e1",
-                  boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
+                  border: "1px solid #1f2c48",
+                  boxShadow: "0 8px 16px rgba(0, 0, 0, 0.5)",
+                  color: "#f8fafc",
                 }}
+                itemStyle={{ color: "#38bdf8" }}
+                labelStyle={{ color: "#94a3b8", fontWeight: 600, marginBottom: "4px" }}
               />
               <ReferenceLine
                 y={minReserve}
@@ -449,11 +525,12 @@ export function CockpitOverviewTab({
               data={flowChartData}
               margin={{ top: 15, right: 25, left: 10, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-              <XAxis dataKey="month" stroke="#64748b" tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255, 255, 255, 0.08)" />
+              <XAxis dataKey="month" stroke="#64748b" tickLine={false} tick={{ fontSize: 11, fill: "#94a3b8" }} />
               <YAxis
                 stroke="#64748b"
                 tickLine={false}
+                tick={{ fontSize: 11, fill: "#94a3b8" }}
                 tickFormatter={(val: number) => formatCompactCurrency(val)}
               />
               <Tooltip
@@ -463,11 +540,13 @@ export function CockpitOverviewTab({
                 ]}
                 labelFormatter={(label) => `Mês: ${label}`}
                 contentStyle={{
-                  backgroundColor: "#ffffff",
+                  backgroundColor: "#0d1322",
                   borderRadius: "8px",
-                  border: "1px solid #cbd5e1",
-                  boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
+                  border: "1px solid #1f2c48",
+                  boxShadow: "0 8px 16px rgba(0, 0, 0, 0.5)",
+                  color: "#f8fafc",
                 }}
+                labelStyle={{ color: "#94a3b8", fontWeight: 600, marginBottom: "4px" }}
               />
               <Bar dataKey="entradas" name="Entradas" fill="#10b981" radius={[4, 4, 0, 0]} />
               <Bar dataKey="saidas" name="Saídas" fill="#f43f5e" radius={[4, 4, 0, 0]} />
