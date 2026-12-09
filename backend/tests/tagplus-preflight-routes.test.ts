@@ -337,6 +337,10 @@ describe("TagPlus Preflight & Auth Error Handling", () => {
       TagPlusSyncStage.CUSTOMERS,
       "TAGPLUS_AUTH_EXPIRED",
       expect.any(String),
+      expect.objectContaining({
+        errorStage: TagPlusSyncStage.CUSTOMERS,
+        errorCategory: "TAGPLUS_AUTH_EXPIRED",
+      }),
     );
 
     const status = await orchestrator.getStatus();

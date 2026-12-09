@@ -18,10 +18,11 @@ describe("financial-catalog-service", () => {
     const client: TagPlusClient = {
       get: vi.fn().mockImplementation(async (path: string) => {
         pagesRequested.push(path);
-        if (path.includes("page=1")) return { status: 200, data: page1, paginationHeaders: {} };
-        if (path.includes("page=2")) return { status: 200, data: page2, paginationHeaders: {} };
-        if (path.includes("page=3")) return { status: 200, data: page3, paginationHeaders: {} };
-        if (path.includes("page=4")) return { status: 200, data: page4, paginationHeaders: {} };
+        const page = new URL(path, "http://localhost").searchParams.get("page");
+        if (page === "1") return { status: 200, data: page1, paginationHeaders: {} };
+        if (page === "2") return { status: 200, data: page2, paginationHeaders: {} };
+        if (page === "3") return { status: 200, data: page3, paginationHeaders: {} };
+        if (page === "4") return { status: 200, data: page4, paginationHeaders: {} };
         return { status: 200, data: [], paginationHeaders: {} };
       }),
     };
@@ -49,7 +50,7 @@ describe("financial-catalog-service", () => {
       "/financeiros?page=4&per_page=100",
     ]);
 
-    expect(result.pages).toBe(4); // 4 pages scanned before terminal break
+    expect(result.pages).toBe(3); // 3 non-empty pages scanned before terminal empty page 4
     expect(result.idsFetched).toBe(160);
     expect(result.uniqueIds).toBe(160);
     expect(result.firstSourceId).toBe("1");
@@ -73,8 +74,9 @@ describe("financial-catalog-service", () => {
 
     const client: TagPlusClient = {
       get: vi.fn().mockImplementation(async (path: string) => {
-        if (path.includes("page=1")) return { status: 200, data: page1, paginationHeaders: {} };
-        if (path.includes("page=2")) return { status: 200, data: page2, paginationHeaders: {} };
+        const page = new URL(path, "http://localhost").searchParams.get("page");
+        if (page === "1") return { status: 200, data: page1, paginationHeaders: {} };
+        if (page === "2") return { status: 200, data: page2, paginationHeaders: {} };
         return { status: 200, data: page3, paginationHeaders: {} };
       }),
     };
