@@ -15,6 +15,7 @@ import {
 } from "./financial-record-worker.js";
 import {
   runIncrementalSync,
+  type IncrementalSyncPerformance,
   type RunIncrementalSyncOptions,
 } from "./financial-incremental-sync.js";
 import {
@@ -57,6 +58,7 @@ export interface FinancialIncrementalSummary {
   updated: number;
   unchanged: number;
   aeMovementNumbersFound: string[];
+  performance?: IncrementalSyncPerformance | undefined;
 }
 
 export interface StockAdjustmentsSummary {
@@ -72,6 +74,11 @@ export interface StockAdjustmentsSummary {
   updated: number;
   unchanged: number;
   jitResolvedCount: number;
+  listRequests?: number | undefined;
+  detailRequests?: number | undefined;
+  apiTimeMs?: number | undefined;
+  dbTimeMs?: number | undefined;
+  delayTimeMs?: number | undefined;
 }
 
 export interface FinancialStageResult {
@@ -432,6 +439,9 @@ export function createProductionFinancialSyncRunner(
           updated: incrementalReport.workerSummary?.updated ?? 0,
           unchanged: incrementalReport.workerSummary?.unchanged ?? 0,
           aeMovementNumbersFound: aeMovementNumbers,
+          ...(incrementalReport.performance
+            ? { performance: incrementalReport.performance }
+            : {}),
         },
         stockAdjustments: {
           catalogDiscovered: stockResult.catalogDiscovered,
@@ -446,6 +456,21 @@ export function createProductionFinancialSyncRunner(
           updated: stockResult.workerSummary.updated,
           unchanged: stockResult.workerSummary.unchanged,
           jitResolvedCount: stockResult.workerSummary.jitResolvedCount,
+          ...(stockResult.listRequests !== undefined
+            ? { listRequests: stockResult.listRequests }
+            : {}),
+          ...(stockResult.workerSummary.detailRequests !== undefined
+            ? { detailRequests: stockResult.workerSummary.detailRequests }
+            : {}),
+          ...(stockResult.apiTimeMs !== undefined
+            ? { apiTimeMs: stockResult.apiTimeMs }
+            : {}),
+          ...(stockResult.dbTimeMs !== undefined
+            ? { dbTimeMs: stockResult.dbTimeMs }
+            : {}),
+          ...(stockResult.delayTimeMs !== undefined
+            ? { delayTimeMs: stockResult.delayTimeMs }
+            : {}),
         },
         elapsedMs: totalElapsedMs,
       };

@@ -126,6 +126,7 @@ const PAGINATION_HEADERS = [
   "x-per-page",
   "x-total",
   "x-total-count",
+  "x-total-pages",
   "x-pagination-total",
 ] as const;
 

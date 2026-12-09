@@ -517,4 +517,119 @@ describe("StockAdjustmentSync & Repository", () => {
       expect(client.get).toHaveBeenCalledWith("/ajustes_estoque/7216");
     });
   });
+
+  describe("Performance Phase 1 — Batched upsertCatalogItems & x-total-pages pagination", () => {
+    it("upsertCatalogItems uses findMany + createMany + updateMany in batch (zero N+1 findUnique) and preserves exact counts", async () => {
+      const mockPrisma = {
+        stockAdjustmentSyncItem: {
+          findUnique: vi.fn(),
+          create: vi.fn(),
+          update: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([
+            { sourceId: "100" },
+            { sourceId: "101" },
+          ]),
+          createMany: vi.fn().mockResolvedValue({ count: 2 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+        },
+      } as unknown as PrismaClient;
+
+      const repo = createStockAdjustmentRepository(mockPrisma);
+      const seenAt = new Date("2026-12-09T12:00:00Z");
+      // Include duplicate "100" to confirm deduplication
+      const result = await repo.upsertCatalogItems(
+        "conn-1",
+        ["100", "101", "102", "103", "100"],
+        seenAt,
+      );
+
+      expect(result).toEqual({
+        total: 4,
+        newlyDiscovered: 2,
+        alreadyKnown: 2,
+      });
+
+      // Zero N+1 per-item queries
+      expect(mockPrisma.stockAdjustmentSyncItem.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.stockAdjustmentSyncItem.create).not.toHaveBeenCalled();
+      expect(mockPrisma.stockAdjustmentSyncItem.update).not.toHaveBeenCalled();
+
+      // Exact batched queries
+      expect(mockPrisma.stockAdjustmentSyncItem.findMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.stockAdjustmentSyncItem.createMany).toHaveBeenCalledWith({
+        data: [
+          { connectionId: "conn-1", sourceId: "102", status: "PENDING", catalogSeenAt: seenAt },
+          { connectionId: "conn-1", sourceId: "103", status: "PENDING", catalogSeenAt: seenAt },
+        ],
+        skipDuplicates: true,
+      });
+      expect(mockPrisma.stockAdjustmentSyncItem.updateMany).toHaveBeenCalledWith({
+        where: {
+          connectionId: "conn-1",
+          sourceId: { in: ["100", "101"] },
+        },
+        data: {
+          catalogSeenAt: seenAt,
+        },
+      });
+    });
+
+    it("scanCatalog and runLightweightSync stop at x-total-pages without requesting extra empty page", async () => {
+      const client: TagPlusClient = {
+        get: vi.fn().mockImplementation(async (path: string) => {
+          const page = new URL(path, "http://localhost").searchParams.get("page");
+          if (page === "1") {
+            return {
+              status: 200,
+              data: [{ id: 10, numero: "10", data_criacao: "2024-01-01" }],
+              paginationHeaders: { "x-total-pages": "2" },
+            };
+          }
+          if (page === "2") {
+            return {
+              status: 200,
+              data: [{ id: 20, numero: "20", data_criacao: "2024-01-02" }],
+              paginationHeaders: { "x-total-pages": "2" },
+            };
+          }
+          throw new Error("Should not fetch empty page 3 when x-total-pages is 2");
+        }),
+      };
+
+      const mockRepo: Partial<StockAdjustmentRepository> = {
+        upsertCatalogItems: vi.fn().mockImplementation(async (_conn, ids) => ({
+          total: ids.length,
+          newlyDiscovered: 0,
+          alreadyKnown: ids.length,
+        })),
+      };
+
+      const mockPrisma = {
+        stockAdjustmentSyncItem: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      } as unknown as PrismaClient;
+
+      const runner = createStockAdjustmentSyncRunner({
+        prisma: mockPrisma,
+        repository: mockRepo as StockAdjustmentRepository,
+        getClient: () => client,
+      });
+
+      const scanRes = await runner.scanCatalog("conn-1");
+      expect(scanRes.pagesFetched).toBe(2);
+      expect(scanRes.totalDiscovered).toBe(2);
+      expect(client.get).toHaveBeenCalledTimes(2);
+
+      vi.mocked(client.get).mockClear();
+      const lightRes = await runner.runLightweightSync("conn-1", {
+        recentDays: 30,
+        now: new Date("2026-12-09T12:00:00Z"),
+      });
+      expect(lightRes.pagesFetched).toBe(2);
+      expect(lightRes.listRequests).toBe(2);
+      expect(lightRes.catalogDiscovered).toBe(2);
+      expect(client.get).toHaveBeenCalledTimes(2);
+    });
+  });
 });

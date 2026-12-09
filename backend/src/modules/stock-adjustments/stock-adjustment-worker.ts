@@ -38,6 +38,10 @@ export interface StockAdjustmentWorkerSummary {
   updated: number;
   unchanged: number;
   jitResolvedCount: number;
+  detailRequests?: number | undefined;
+  apiTimeMs?: number | undefined;
+  dbTimeMs?: number | undefined;
+  delayTimeMs?: number | undefined;
 }
 
 export interface StockAdjustmentWorkerDeps {
@@ -84,6 +88,10 @@ export function createStockAdjustmentWorker(
       let updated = 0;
       let unchanged = 0;
       let jitResolvedCount = 0;
+      let detailRequests = 0;
+      let apiTimeMs = 0;
+      let dbTimeMs = 0;
+      let delayTimeMs = 0;
 
       const candidateQueue = options.candidateSourceIds
         ? [...options.candidateSourceIds]
@@ -125,7 +133,10 @@ export function createStockAdjustmentWorker(
         while (!success && attempt <= maxRetries) {
           try {
             const client = deps.getClient();
+            const apiStart = performance.now();
+            detailRequests++;
             const response = await client.get(`/ajustes_estoque/${sourceId}`);
+            apiTimeMs += performance.now() - apiStart;
 
             const normalized = normalizeTagPlusStockAdjustment(response.data as Record<string, unknown>);
 
@@ -137,6 +148,7 @@ export function createStockAdjustmentWorker(
               (deps.resolveMissingFinancialRecord || deps.financialRecordRepository)
             ) {
               for (const link of normalized.financialLinks) {
+                const dbFindStart = performance.now();
                 const existingFr = await prisma.financialRecord.findUnique({
                   where: {
                     connectionId_sourceId: {
@@ -146,6 +158,7 @@ export function createStockAdjustmentWorker(
                   },
                   select: { id: true },
                 });
+                dbTimeMs += performance.now() - dbFindStart;
 
                 if (!existingFr) {
                   let resolvedId: string | null = null;
@@ -156,7 +169,10 @@ export function createStockAdjustmentWorker(
                     );
                     resolvedId = res?.id ?? null;
                   } else if (deps.financialRecordRepository) {
+                    const jitApiStart = performance.now();
+                    detailRequests++;
                     const frRes = await client.get(`/financeiros/${link.financialRecordSourceId}`);
+                    apiTimeMs += performance.now() - jitApiStart;
                     if (!frRes?.data) {
                       throw new Error(
                         `JIT_RESOLUTION_NOT_FOUND: Lançamento financeiro ${link.financialRecordSourceId} não encontrado no TagPlus`,
@@ -165,11 +181,13 @@ export function createStockAdjustmentWorker(
                     const normalizedFr = normalizeTagPlusFinancialRecord(
                       frRes.data as Record<string, unknown>,
                     );
+                    const jitDbStart = performance.now();
                     const savedFr = await deps.financialRecordRepository.saveFinancialRecord(
                       connectionId,
                       normalizedFr,
                       now,
                     );
+                    dbTimeMs += performance.now() - jitDbStart;
                     resolvedId = savedFr.id;
                   }
 
@@ -184,10 +202,12 @@ export function createStockAdjustmentWorker(
             }
 
             let saveResult: { action: "inserted" | "updated" | "unchanged"; id: string } | undefined;
+            const dbSaveStart = performance.now();
             await prisma.$transaction(async (tx) => {
               saveResult = await repository.saveStockAdjustmentWithTx(tx, connectionId, normalized, now);
               await repository.markItemCompletedWithTx(tx, connectionId, sourceId, now);
             });
+            dbTimeMs += performance.now() - dbSaveStart;
 
             // Validação estrita: se resolução JIT estiver ativa, nenhum vínculo ativo pode ter financialRecordId nulo
             if (deps.resolveMissingFinancialRecord || deps.financialRecordRepository) {
@@ -322,9 +342,12 @@ export function createStockAdjustmentWorker(
           break;
         }
 
-        // Inter-request rate limit delay
-        if (processed < limit && rateLimitDelayMs > 0) {
+        // Inter-request rate limit delay (skip trailing delay after final candidate)
+        const hasMoreCandidates = !candidateQueue || candidateIndex < candidateQueue.length;
+        if (processed < limit && hasMoreCandidates && rateLimitDelayMs > 0) {
+          const dStart = performance.now();
           await new Promise((resolve) => setTimeout(resolve, rateLimitDelayMs));
+          delayTimeMs += performance.now() - dStart;
         }
       }
 
@@ -338,6 +361,10 @@ export function createStockAdjustmentWorker(
         updated,
         unchanged,
         jitResolvedCount,
+        detailRequests,
+        apiTimeMs: Math.round(apiTimeMs),
+        dbTimeMs: Math.round(dbTimeMs),
+        delayTimeMs: Math.round(delayTimeMs),
       };
     },
   };

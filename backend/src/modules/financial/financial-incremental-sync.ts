@@ -4,11 +4,32 @@ import {
   type TagPlusClient,
   type TagPlusResponse,
 } from "../../integrations/tagplus/tagplus-client.js";
+import {
+  parseTagPlusCivilDate,
+  type RawTagPlusFinancialRecord,
+} from "../../integrations/tagplus/financial/financial-record-normalizer.js";
 import type { FinancialRecordRepository } from "./financial-record-repository.js";
 import type { FinancialRecordWorker, WorkerProgress, WorkerSummary } from "./financial-record-worker.js";
 
 export interface TagPlusFinancialListItem {
   id?: number | string | null;
+  [key: string]: unknown;
+}
+
+export interface ListFetchWithPayloadsResult {
+  sourceIds: string[];
+  payloadsBySourceId: Map<string, RawTagPlusFinancialRecord>;
+  listRequests: number;
+  apiTimeMs: number;
+  delayTimeMs: number;
+}
+
+export interface DiscoveryMetrics {
+  recentListRequests: number;
+  tailListRequests: number;
+  listApiTimeMs: number;
+  listDelayTimeMs: number;
+  candidateDbTimeMs: number;
 }
 
 export interface IncrementalCandidateResult {
@@ -21,6 +42,19 @@ export interface IncrementalCandidateResult {
   additionalCandidates?: string[] | undefined;
   uniqueCandidates: string[];
   overlapDeduplicated: number;
+  prefetchedPayloads?: Map<string, RawTagPlusFinancialRecord> | undefined;
+  discoveryMetrics?: DiscoveryMetrics | undefined;
+}
+
+export interface IncrementalSyncPerformance {
+  listRequests: number;
+  recentListRequests: number;
+  tailListRequests: number;
+  detailRequests: number;
+  prefetchedUsed: number;
+  apiTimeMs: number;
+  dbTimeMs: number;
+  delayTimeMs: number;
 }
 
 export interface IncrementalSyncReport {
@@ -43,6 +77,7 @@ export interface IncrementalSyncReport {
     refreshed: number;
   } | undefined;
   workerSummary?: WorkerSummary | undefined;
+  performance?: IncrementalSyncPerformance | undefined;
   durationMs: number;
   averageDetailRateMs?: number | undefined;
 }
@@ -69,6 +104,33 @@ export interface RunIncrementalSyncOptions {
   refreshToken?: (() => Promise<string | null>) | undefined;
   updateClientToken?: ((newToken: string) => void) | undefined;
   now?: Date | undefined;
+}
+
+export function parseTotalPagesHeader(
+  paginationHeaders?: Record<string, string>,
+): number | null {
+  if (!paginationHeaders) return null;
+  const raw = paginationHeaders["x-total-pages"];
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return null;
+  return parsed;
+}
+
+export function isCompleteFinancialListPayload(
+  item: unknown,
+): item is RawTagPlusFinancialRecord {
+  if (!item || typeof item !== "object") return false;
+  const rec = item as Record<string, unknown>;
+  if (rec.id === undefined || rec.id === null) return false;
+  if (parseTagPlusCivilDate(rec.data_vencimento) === null) return false;
+  const hasType = rec.tipo !== undefined && rec.tipo !== null;
+  const hasConfirmed = rec.confirmado !== undefined;
+  const hasAmount =
+    rec.valor_original !== undefined ||
+    rec.valor_total !== undefined ||
+    rec.valor_bruto !== undefined;
+  return hasType && hasConfirmed && hasAmount;
 }
 
 export function resolveSinceDate(options?: {
@@ -101,7 +163,7 @@ export function resolveSinceDate(options?: {
   return { sinceDate, lookbackDays };
 }
 
-export async function fetchRecentSourceIds(
+export async function fetchRecentCandidatesWithPayloads(
   getClient: () => TagPlusClient,
   sinceDate: string,
   options?: {
@@ -109,28 +171,35 @@ export async function fetchRecentSourceIds(
     refreshToken?: (() => Promise<string | null>) | undefined;
     updateClientToken?: ((newToken: string) => void) | undefined;
   },
-): Promise<string[]> {
+): Promise<ListFetchWithPayloadsResult> {
   const pageDelayMs = options?.pageDelayMs ?? 300;
   const ids: string[] = [];
+  const payloadsBySourceId = new Map<string, RawTagPlusFinancialRecord>();
   let page = 1;
+  let listRequests = 0;
+  let apiTimeMs = 0;
+  let delayTimeMs = 0;
 
   while (true) {
     let client = getClient();
     let res: TagPlusResponse<TagPlusFinancialListItem[]>;
+    const path = `/financeiros?since=${sinceDate}&page=${page}&per_page=100&fields=*`;
 
     try {
-      res = await client.get<TagPlusFinancialListItem[]>(
-        `/financeiros?since=${sinceDate}&page=${page}&per_page=100`,
-      );
+      const apiStart = performance.now();
+      listRequests++;
+      res = await client.get<TagPlusFinancialListItem[]>(path);
+      apiTimeMs += performance.now() - apiStart;
     } catch (err: unknown) {
       if (err instanceof TagPlusHttpError && err.status === 401 && options?.refreshToken) {
         const newToken = await options.refreshToken();
         if (newToken && options.updateClientToken) {
           options.updateClientToken(newToken);
           client = getClient();
-          res = await client.get<TagPlusFinancialListItem[]>(
-            `/financeiros?since=${sinceDate}&page=${page}&per_page=100`,
-          );
+          const apiStart = performance.now();
+          listRequests++;
+          res = await client.get<TagPlusFinancialListItem[]>(path);
+          apiTimeMs += performance.now() - apiStart;
         } else {
           throw err;
         }
@@ -144,8 +213,7 @@ export async function fetchRecentSourceIds(
       throw new Error(`Invalid TagPlus response at page ${page}: expected array, got ${typeof items}`);
     }
 
-    // CRITICAL: Stop condition is strictly empty array []
-    // Short pages (e.g. 20 items) do NOT terminate pagination!
+    // Stop condition: empty array [] OR x-total-pages reached (short pages without header do NOT terminate)
     if (items.length === 0) {
       break;
     }
@@ -155,17 +223,46 @@ export async function fetchRecentSourceIds(
         const idStr = String(item.id).trim();
         if (idStr) {
           ids.push(idStr);
+          if (isLiveTagPlusFinancialSourceId(idStr) && isCompleteFinancialListPayload(item)) {
+            payloadsBySourceId.set(idStr, item);
+          }
         }
       }
     }
 
+    const totalPages = parseTotalPagesHeader(res.paginationHeaders);
+    if (totalPages !== null && page >= totalPages) {
+      break;
+    }
+
     page++;
     if (pageDelayMs > 0) {
+      const dStart = performance.now();
       await new Promise((resolve) => setTimeout(resolve, pageDelayMs));
+      delayTimeMs += performance.now() - dStart;
     }
   }
 
-  return Array.from(new Set(ids));
+  return {
+    sourceIds: Array.from(new Set(ids)),
+    payloadsBySourceId,
+    listRequests,
+    apiTimeMs: Math.round(apiTimeMs),
+    delayTimeMs: Math.round(delayTimeMs),
+  };
+}
+
+export async function fetchRecentSourceIds(
+  getClient: () => TagPlusClient,
+  sinceDate: string,
+  options?: {
+    pageDelayMs?: number | undefined;
+    refreshToken?: (() => Promise<string | null>) | undefined;
+    updateClientToken?: ((newToken: string) => void) | undefined;
+  },
+): Promise<string[]> {
+  const result = await fetchRecentCandidatesWithPayloads(getClient, sinceDate, options);
+  return result.sourceIds;
 }
 
 export function isLiveTagPlusFinancialSourceId(sourceId: string): boolean {
@@ -251,7 +348,7 @@ export async function getKnownMaxSourceId(
   }
 }
 
-export async function fetchCatalogTailSourceIds(
+export async function fetchCatalogTailWithPayloads(
   getClient: () => TagPlusClient,
   prisma: PrismaClient,
   connectionId: string,
@@ -263,7 +360,7 @@ export async function fetchCatalogTailSourceIds(
     knownMaxSourceId?: number | undefined;
     maxScanPages?: number | undefined;
   },
-): Promise<string[]> {
+): Promise<ListFetchWithPayloadsResult> {
   const pageDelayMs = options?.pageDelayMs ?? 300;
   const tailLookbackPages = options?.tailLookbackPages ?? 3;
   const perPage = 100;
@@ -288,7 +385,13 @@ export async function fetchCatalogTailSourceIds(
   }
 
   if (knownCount === 0 && knownMaxId === 0) {
-    return [];
+    return {
+      sourceIds: [],
+      payloadsBySourceId: new Map(),
+      listRequests: 0,
+      apiTimeMs: 0,
+      delayTimeMs: 0,
+    };
   }
 
   let startPage = 1;
@@ -299,28 +402,35 @@ export async function fetchCatalogTailSourceIds(
   }
 
   const ids: string[] = [];
+  const payloadsBySourceId = new Map<string, RawTagPlusFinancialRecord>();
   let page = startPage;
   let steppedBack = false;
   let scannedPagesCount = 0;
+  let listRequests = 0;
+  let apiTimeMs = 0;
+  let delayTimeMs = 0;
   const maxScanPages = options?.maxScanPages ?? 200;
 
   while (scannedPagesCount < maxScanPages) {
     let client = getClient();
     let res: TagPlusResponse<TagPlusFinancialListItem[]>;
+    const path = `/financeiros?page=${page}&per_page=${perPage}&fields=*`;
 
     try {
-      res = await client.get<TagPlusFinancialListItem[]>(
-        `/financeiros?page=${page}&per_page=${perPage}`,
-      );
+      const apiStart = performance.now();
+      listRequests++;
+      res = await client.get<TagPlusFinancialListItem[]>(path);
+      apiTimeMs += performance.now() - apiStart;
     } catch (err: unknown) {
       if (err instanceof TagPlusHttpError && err.status === 401 && options?.refreshToken) {
         const newToken = await options.refreshToken();
         if (newToken && options.updateClientToken) {
           options.updateClientToken(newToken);
           client = getClient();
-          res = await client.get<TagPlusFinancialListItem[]>(
-            `/financeiros?page=${page}&per_page=${perPage}`,
-          );
+          const apiStart = performance.now();
+          listRequests++;
+          res = await client.get<TagPlusFinancialListItem[]>(path);
+          apiTimeMs += performance.now() - apiStart;
         } else {
           throw err;
         }
@@ -336,9 +446,15 @@ export async function fetchCatalogTailSourceIds(
       );
     }
 
+    const totalPages = parseTotalPagesHeader(res.paginationHeaders);
+
     if (items.length === 0) {
       if (page === startPage && startPage > 1) {
-        startPage = Math.max(1, startPage - 5);
+        if (totalPages !== null && totalPages < startPage) {
+          startPage = Math.max(1, totalPages - tailLookbackPages);
+        } else {
+          startPage = Math.max(1, startPage - 5);
+        }
         page = startPage;
         continue;
       }
@@ -361,18 +477,50 @@ export async function fetchCatalogTailSourceIds(
         const idStr = String(item.id).trim();
         if (idStr) {
           ids.push(idStr);
+          if (isLiveTagPlusFinancialSourceId(idStr) && isCompleteFinancialListPayload(item)) {
+            payloadsBySourceId.set(idStr, item);
+          }
         }
       }
     }
 
-    page++;
     scannedPagesCount++;
-    if (pageDelayMs > 0) {
+    if (totalPages !== null && page >= totalPages) {
+      break;
+    }
+
+    page++;
+    if (pageDelayMs > 0 && scannedPagesCount < maxScanPages) {
+      const dStart = performance.now();
       await new Promise((resolve) => setTimeout(resolve, pageDelayMs));
+      delayTimeMs += performance.now() - dStart;
     }
   }
 
-  return Array.from(new Set(ids));
+  return {
+    sourceIds: Array.from(new Set(ids)),
+    payloadsBySourceId,
+    listRequests,
+    apiTimeMs: Math.round(apiTimeMs),
+    delayTimeMs: Math.round(delayTimeMs),
+  };
+}
+
+export async function fetchCatalogTailSourceIds(
+  getClient: () => TagPlusClient,
+  prisma: PrismaClient,
+  connectionId: string,
+  options?: {
+    pageDelayMs?: number | undefined;
+    refreshToken?: (() => Promise<string | null>) | undefined;
+    updateClientToken?: ((newToken: string) => void) | undefined;
+    tailLookbackPages?: number | undefined;
+    knownMaxSourceId?: number | undefined;
+    maxScanPages?: number | undefined;
+  },
+): Promise<string[]> {
+  const result = await fetchCatalogTailWithPayloads(getClient, prisma, connectionId, options);
+  return result.sourceIds;
 }
 
 export async function collectIncrementalCandidates(options: {
@@ -397,8 +545,8 @@ export async function collectIncrementalCandidates(options: {
     now: options.now,
   });
 
-  // Source A: RECENT (filtro por data_vencimento na API TagPlus)
-  const recentCandidates = await fetchRecentSourceIds(
+  // Source A: RECENT (filtro por data_vencimento na API TagPlus com fields=*)
+  const recentResult = await fetchRecentCandidatesWithPayloads(
     options.getClient,
     sinceDate,
     {
@@ -407,11 +555,12 @@ export async function collectIncrementalCandidates(options: {
       updateClientToken: options.updateClientToken,
     },
   );
+  const recentCandidates = recentResult.sourceIds;
 
-  // Source B: CATALOG TAIL (novos lançamentos criados no TagPlus com qualquer vencimento)
+  // Source B: CATALOG TAIL (novos lançamentos criados no TagPlus com qualquer vencimento, com fields=*)
   const enableTailScan = options.enableTailScan ?? true;
-  const tailCandidates = enableTailScan
-    ? await fetchCatalogTailSourceIds(
+  const tailResult = enableTailScan
+    ? await fetchCatalogTailWithPayloads(
         options.getClient,
         options.prisma,
         options.connectionId,
@@ -423,8 +572,16 @@ export async function collectIncrementalCandidates(options: {
           knownMaxSourceId: options.knownMaxSourceId,
         },
       )
-    : [];
+    : {
+        sourceIds: [] as string[],
+        payloadsBySourceId: new Map<string, RawTagPlusFinancialRecord>(),
+        listRequests: 0,
+        apiTimeMs: 0,
+        delayTimeMs: 0,
+      };
+  const tailCandidates = tailResult.sourceIds;
 
+  const dbCandStart = performance.now();
   // Source C: OPEN RECONCILIATION
   const openCandidates = await fetchOpenSourceIds(options.prisma, options.connectionId);
 
@@ -433,6 +590,7 @@ export async function collectIncrementalCandidates(options: {
     options.prisma,
     options.connectionId,
   );
+  const candidateDbTimeMs = Math.round(performance.now() - dbCandStart);
 
   // Source E: ADDITIONAL CANDIDATES (backfill controlado / IDs explícitos)
   const explicitIds = [
@@ -442,6 +600,19 @@ export async function collectIncrementalCandidates(options: {
   const additionalCandidates = Array.from(
     new Set(explicitIds.map((id) => String(id).trim())),
   ).filter(isLiveTagPlusFinancialSourceId);
+
+  // Deduplicated payload map across recent & tail listings (by sourceId)
+  const prefetchedPayloads = new Map<string, RawTagPlusFinancialRecord>();
+  for (const [sourceId, payload] of recentResult.payloadsBySourceId) {
+    if (isLiveTagPlusFinancialSourceId(sourceId)) {
+      prefetchedPayloads.set(sourceId, payload);
+    }
+  }
+  for (const [sourceId, payload] of tailResult.payloadsBySourceId) {
+    if (isLiveTagPlusFinancialSourceId(sourceId)) {
+      prefetchedPayloads.set(sourceId, payload);
+    }
+  }
 
   // Deduplicated UNION (priority order: recent -> open -> tail -> undated -> additional)
   const candidateSet = new Set<string>();
@@ -480,6 +651,14 @@ export async function collectIncrementalCandidates(options: {
     additionalCandidates,
     uniqueCandidates,
     overlapDeduplicated,
+    prefetchedPayloads,
+    discoveryMetrics: {
+      recentListRequests: recentResult.listRequests,
+      tailListRequests: tailResult.listRequests,
+      listApiTimeMs: recentResult.apiTimeMs + tailResult.apiTimeMs,
+      listDelayTimeMs: recentResult.delayTimeMs + tailResult.delayTimeMs,
+      candidateDbTimeMs,
+    },
   };
 }
 
@@ -530,14 +709,17 @@ export async function runIncrementalSync(
   }
 
   // 2. Prepare / refresh sync items for candidate IDs
+  const prepStart = performance.now();
   const prepResult = await options.repository.prepareIncrementalCandidates(
     options.connectionId,
     candidates.uniqueCandidates,
   );
+  const prepDbTimeMs = Math.round(performance.now() - prepStart);
 
-  // 3. Process candidates through existing worker infrastructure
+  // 3. Process candidates through worker (using prefetched full payloads when available)
   const workerSummary = await options.worker.processQueue(options.connectionId, {
     candidateSourceIds: candidates.uniqueCandidates,
+    prefetchedPayloads: candidates.prefetchedPayloads,
     limit: options.limit,
     rateLimitDelayMs: options.rateLimitDelayMs,
     onProgress: options.onProgress,
@@ -548,6 +730,18 @@ export async function runIncrementalSync(
     workerSummary.processed > 0
       ? Math.round(workerSummary.elapsedMs / workerSummary.processed)
       : undefined;
+
+  const dm = candidates.discoveryMetrics;
+  const performanceMetrics: IncrementalSyncPerformance = {
+    listRequests: (dm?.recentListRequests ?? 0) + (dm?.tailListRequests ?? 0),
+    recentListRequests: dm?.recentListRequests ?? 0,
+    tailListRequests: dm?.tailListRequests ?? 0,
+    detailRequests: workerSummary.detailRequests ?? 0,
+    prefetchedUsed: workerSummary.prefetchedUsed ?? 0,
+    apiTimeMs: (dm?.listApiTimeMs ?? 0) + (workerSummary.apiTimeMs ?? 0),
+    dbTimeMs: (dm?.candidateDbTimeMs ?? 0) + prepDbTimeMs + (workerSummary.dbTimeMs ?? 0),
+    delayTimeMs: (dm?.listDelayTimeMs ?? 0) + (workerSummary.delayTimeMs ?? 0),
+  };
 
   return {
     sinceDate: candidates.sinceDate,
@@ -565,6 +759,7 @@ export async function runIncrementalSync(
     candidateSourceIds: candidates.uniqueCandidates,
     prepResult,
     workerSummary,
+    performance: performanceMetrics,
     durationMs,
     averageDetailRateMs,
   };

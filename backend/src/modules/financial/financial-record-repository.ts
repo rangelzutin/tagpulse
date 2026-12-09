@@ -6,6 +6,18 @@ export interface SaveFinancialRecordResult {
   id: string;
 }
 
+export interface BatchPersistItemResult {
+  sourceId: string;
+  action: "inserted" | "updated" | "unchanged";
+}
+
+export interface BatchPersistResult {
+  results: BatchPersistItemResult[];
+  inserted: number;
+  updated: number;
+  unchanged: number;
+}
+
 export interface CatalogUpsertResult {
   total: number;
   newlyDiscovered: number;
@@ -67,12 +79,27 @@ export interface FinancialRecordRepository {
     candidateSourceIds: string[],
   ): Promise<IncrementalCandidatesPrepResult>;
 
+  reclaimStaleItems?(
+    connectionId: string,
+    options?: {
+      staleMinutes?: number | undefined;
+      now?: Date | undefined;
+    } | undefined,
+  ): Promise<number>;
+
+  persistPrefetchedBatch?(
+    connectionId: string,
+    records: NormalizedFinancialRecord[],
+    now?: Date,
+  ): Promise<BatchPersistResult>;
+
   claimNextPendingItem(
     connectionId: string,
     options?: {
       specificSourceId?: string | undefined;
       staleMinutes?: number | undefined;
       now?: Date | undefined;
+      skipReclaim?: boolean | undefined;
     } | undefined,
   ): Promise<{ sourceId: string; attemptCount: number } | null>;
 
@@ -152,6 +179,164 @@ function dateEquals(
   return a.getTime() === b.getTime();
 }
 
+function buildFinancialRecordCreateData(
+  connectionId: string,
+  record: NormalizedFinancialRecord,
+  now: Date,
+) {
+  return {
+    connectionId,
+    sourceId: record.sourceId,
+    type: record.type,
+    isConfirmed: record.isConfirmed,
+    isTransfer: record.isTransfer,
+    description: record.description,
+    documentNumber: record.documentNumber,
+    linkedMovementNumber: record.linkedMovementNumber,
+    dueDate: record.dueDate,
+    confirmationDate: record.confirmationDate,
+    sourceCompetenceDate: record.sourceCompetenceDate,
+    postingDate: record.postingDate,
+    sourceUpdatedAt: record.sourceUpdatedAt,
+    originalAmount: record.originalAmount,
+    grossAmount: record.grossAmount,
+    paidAmount: record.paidAmount,
+    totalAmount: record.totalAmount,
+    discountAmount: record.discountAmount,
+    surchargeAmount: record.surchargeAmount,
+    lateInterestAmount: record.lateInterestAmount,
+    dailyInterestRate: record.dailyInterestRate,
+    installmentNumber: record.installmentNumber,
+    installmentCount: record.installmentCount,
+    budgetPlanSourceId: record.budgetPlanSourceId,
+    bankAccountSourceId: record.bankAccountSourceId,
+    paymentMethodSourceId: record.paymentMethodSourceId,
+    departmentSourceId: record.departmentSourceId,
+    entitySourceId: record.entitySourceId,
+    entityType: record.entityType,
+    entityName: record.entityName,
+    linkedInvoiceInstallmentSourceId: record.linkedInvoiceInstallmentSourceId,
+    sourcePayload: (record.sourcePayload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+    sourcePresent: true,
+    noLongerObservedAt: null,
+    lastSeenAt: now,
+  };
+}
+
+function buildFinancialRecordUpdateData(
+  record: NormalizedFinancialRecord,
+  now: Date,
+) {
+  return {
+    type: record.type,
+    isConfirmed: record.isConfirmed,
+    isTransfer: record.isTransfer,
+    description: record.description,
+    documentNumber: record.documentNumber,
+    linkedMovementNumber: record.linkedMovementNumber,
+    dueDate: record.dueDate,
+    confirmationDate: record.confirmationDate,
+    sourceCompetenceDate: record.sourceCompetenceDate,
+    postingDate: record.postingDate,
+    sourceUpdatedAt: record.sourceUpdatedAt,
+    originalAmount: record.originalAmount,
+    grossAmount: record.grossAmount,
+    paidAmount: record.paidAmount,
+    totalAmount: record.totalAmount,
+    discountAmount: record.discountAmount,
+    surchargeAmount: record.surchargeAmount,
+    lateInterestAmount: record.lateInterestAmount,
+    dailyInterestRate: record.dailyInterestRate,
+    installmentNumber: record.installmentNumber,
+    installmentCount: record.installmentCount,
+    budgetPlanSourceId: record.budgetPlanSourceId,
+    bankAccountSourceId: record.bankAccountSourceId,
+    paymentMethodSourceId: record.paymentMethodSourceId,
+    departmentSourceId: record.departmentSourceId,
+    entitySourceId: record.entitySourceId,
+    entityType: record.entityType,
+    entityName: record.entityName,
+    linkedInvoiceInstallmentSourceId: record.linkedInvoiceInstallmentSourceId,
+    sourcePayload: (record.sourcePayload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+    sourcePresent: true,
+    noLongerObservedAt: null,
+    lastSeenAt: now,
+  };
+}
+
+function hasFinancialRecordChanges(
+  existing: {
+    type: string;
+    isConfirmed: boolean;
+    isTransfer: boolean;
+    description: string | null;
+    documentNumber: string | null;
+    linkedMovementNumber: string | null;
+    dueDate: Date;
+    confirmationDate: Date | null;
+    sourceCompetenceDate: Date | null;
+    postingDate: Date | null;
+    sourceUpdatedAt: Date | null;
+    originalAmount: Prisma.Decimal;
+    grossAmount: Prisma.Decimal | null;
+    paidAmount: Prisma.Decimal | null;
+    totalAmount: Prisma.Decimal | null;
+    discountAmount: Prisma.Decimal | null;
+    surchargeAmount: Prisma.Decimal | null;
+    lateInterestAmount: Prisma.Decimal | null;
+    dailyInterestRate: Prisma.Decimal | null;
+    installmentNumber: number | null;
+    installmentCount: number | null;
+    budgetPlanSourceId: string | null;
+    bankAccountSourceId: string | null;
+    paymentMethodSourceId: string | null;
+    departmentSourceId: string | null;
+    entitySourceId: string | null;
+    entityType: string | null;
+    entityName: string | null;
+    linkedInvoiceInstallmentSourceId: string | null;
+    sourcePresent: boolean;
+    noLongerObservedAt: Date | null;
+    sourcePayload: unknown;
+  },
+  record: NormalizedFinancialRecord,
+): boolean {
+  return (
+    existing.type !== record.type ||
+    existing.isConfirmed !== record.isConfirmed ||
+    existing.isTransfer !== record.isTransfer ||
+    existing.description !== record.description ||
+    existing.documentNumber !== record.documentNumber ||
+    existing.linkedMovementNumber !== record.linkedMovementNumber ||
+    !dateEquals(existing.dueDate, record.dueDate) ||
+    !dateEquals(existing.confirmationDate, record.confirmationDate) ||
+    !dateEquals(existing.sourceCompetenceDate, record.sourceCompetenceDate) ||
+    !dateEquals(existing.postingDate, record.postingDate) ||
+    !dateEquals(existing.sourceUpdatedAt, record.sourceUpdatedAt) ||
+    !decimalEquals(existing.originalAmount, record.originalAmount) ||
+    !decimalEquals(existing.grossAmount, record.grossAmount) ||
+    !decimalEquals(existing.paidAmount, record.paidAmount) ||
+    !decimalEquals(existing.totalAmount, record.totalAmount) ||
+    !decimalEquals(existing.discountAmount, record.discountAmount) ||
+    !decimalEquals(existing.surchargeAmount, record.surchargeAmount) ||
+    !decimalEquals(existing.lateInterestAmount, record.lateInterestAmount) ||
+    !decimalEquals(existing.dailyInterestRate, record.dailyInterestRate) ||
+    existing.installmentNumber !== record.installmentNumber ||
+    existing.installmentCount !== record.installmentCount ||
+    existing.budgetPlanSourceId !== record.budgetPlanSourceId ||
+    existing.bankAccountSourceId !== record.bankAccountSourceId ||
+    existing.paymentMethodSourceId !== record.paymentMethodSourceId ||
+    existing.departmentSourceId !== record.departmentSourceId ||
+    existing.entitySourceId !== record.entitySourceId ||
+    existing.entityType !== record.entityType ||
+    existing.entityName !== record.entityName ||
+    existing.linkedInvoiceInstallmentSourceId !== record.linkedInvoiceInstallmentSourceId ||
+    existing.sourcePresent !== true ||
+    existing.noLongerObservedAt !== null ||
+    !deepEqual(existing.sourcePayload, record.sourcePayload)
+  );
+}
+
 export function createFinancialRecordRepository(
   prisma: PrismaClient,
 ): FinancialRecordRepository {
@@ -172,120 +357,18 @@ export function createFinancialRecordRepository(
 
     if (!existing) {
       const created = await client.financialRecord.create({
-        data: {
-          connectionId,
-          sourceId: record.sourceId,
-          type: record.type,
-          isConfirmed: record.isConfirmed,
-          isTransfer: record.isTransfer,
-          description: record.description,
-          documentNumber: record.documentNumber,
-          linkedMovementNumber: record.linkedMovementNumber,
-          dueDate: record.dueDate,
-          confirmationDate: record.confirmationDate,
-          sourceCompetenceDate: record.sourceCompetenceDate,
-          postingDate: record.postingDate,
-          sourceUpdatedAt: record.sourceUpdatedAt,
-          originalAmount: record.originalAmount,
-          grossAmount: record.grossAmount,
-          paidAmount: record.paidAmount,
-          totalAmount: record.totalAmount,
-          discountAmount: record.discountAmount,
-          surchargeAmount: record.surchargeAmount,
-          lateInterestAmount: record.lateInterestAmount,
-          dailyInterestRate: record.dailyInterestRate,
-          installmentNumber: record.installmentNumber,
-          installmentCount: record.installmentCount,
-          budgetPlanSourceId: record.budgetPlanSourceId,
-          bankAccountSourceId: record.bankAccountSourceId,
-          paymentMethodSourceId: record.paymentMethodSourceId,
-          departmentSourceId: record.departmentSourceId,
-          entitySourceId: record.entitySourceId,
-          entityType: record.entityType,
-          entityName: record.entityName,
-          linkedInvoiceInstallmentSourceId: record.linkedInvoiceInstallmentSourceId,
-          sourcePayload: (record.sourcePayload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
-          sourcePresent: true,
-          noLongerObservedAt: null,
-          lastSeenAt: now,
-        },
+        data: buildFinancialRecordCreateData(connectionId, record, now),
         select: { id: true },
       });
       return { action: "inserted", id: created.id };
     }
 
-    const hasChanges =
-      existing.type !== record.type ||
-      existing.isConfirmed !== record.isConfirmed ||
-      existing.isTransfer !== record.isTransfer ||
-      existing.description !== record.description ||
-      existing.documentNumber !== record.documentNumber ||
-      existing.linkedMovementNumber !== record.linkedMovementNumber ||
-      !dateEquals(existing.dueDate, record.dueDate) ||
-      !dateEquals(existing.confirmationDate, record.confirmationDate) ||
-      !dateEquals(existing.sourceCompetenceDate, record.sourceCompetenceDate) ||
-      !dateEquals(existing.postingDate, record.postingDate) ||
-      !dateEquals(existing.sourceUpdatedAt, record.sourceUpdatedAt) ||
-      !decimalEquals(existing.originalAmount, record.originalAmount) ||
-      !decimalEquals(existing.grossAmount, record.grossAmount) ||
-      !decimalEquals(existing.paidAmount, record.paidAmount) ||
-      !decimalEquals(existing.totalAmount, record.totalAmount) ||
-      !decimalEquals(existing.discountAmount, record.discountAmount) ||
-      !decimalEquals(existing.surchargeAmount, record.surchargeAmount) ||
-      !decimalEquals(existing.lateInterestAmount, record.lateInterestAmount) ||
-      !decimalEquals(existing.dailyInterestRate, record.dailyInterestRate) ||
-      existing.installmentNumber !== record.installmentNumber ||
-      existing.installmentCount !== record.installmentCount ||
-      existing.budgetPlanSourceId !== record.budgetPlanSourceId ||
-      existing.bankAccountSourceId !== record.bankAccountSourceId ||
-      existing.paymentMethodSourceId !== record.paymentMethodSourceId ||
-      existing.departmentSourceId !== record.departmentSourceId ||
-      existing.entitySourceId !== record.entitySourceId ||
-      existing.entityType !== record.entityType ||
-      existing.entityName !== record.entityName ||
-      existing.linkedInvoiceInstallmentSourceId !== record.linkedInvoiceInstallmentSourceId ||
-      existing.sourcePresent !== true ||
-      existing.noLongerObservedAt !== null ||
-      !deepEqual(existing.sourcePayload, record.sourcePayload);
+    const hasChanges = hasFinancialRecordChanges(existing, record);
 
     if (hasChanges) {
       await client.financialRecord.update({
         where: { id: existing.id },
-        data: {
-          type: record.type,
-          isConfirmed: record.isConfirmed,
-          isTransfer: record.isTransfer,
-          description: record.description,
-          documentNumber: record.documentNumber,
-          linkedMovementNumber: record.linkedMovementNumber,
-          dueDate: record.dueDate,
-          confirmationDate: record.confirmationDate,
-          sourceCompetenceDate: record.sourceCompetenceDate,
-          postingDate: record.postingDate,
-          sourceUpdatedAt: record.sourceUpdatedAt,
-          originalAmount: record.originalAmount,
-          grossAmount: record.grossAmount,
-          paidAmount: record.paidAmount,
-          totalAmount: record.totalAmount,
-          discountAmount: record.discountAmount,
-          surchargeAmount: record.surchargeAmount,
-          lateInterestAmount: record.lateInterestAmount,
-          dailyInterestRate: record.dailyInterestRate,
-          installmentNumber: record.installmentNumber,
-          installmentCount: record.installmentCount,
-          budgetPlanSourceId: record.budgetPlanSourceId,
-          bankAccountSourceId: record.bankAccountSourceId,
-          paymentMethodSourceId: record.paymentMethodSourceId,
-          departmentSourceId: record.departmentSourceId,
-          entitySourceId: record.entitySourceId,
-          entityType: record.entityType,
-          entityName: record.entityName,
-          linkedInvoiceInstallmentSourceId: record.linkedInvoiceInstallmentSourceId,
-          sourcePayload: (record.sourcePayload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
-          sourcePresent: true,
-          noLongerObservedAt: null,
-          lastSeenAt: now,
-        },
+        data: buildFinancialRecordUpdateData(record, now),
       });
       return { action: "updated", id: existing.id };
     }
@@ -449,13 +532,12 @@ export function createFinancialRecordRepository(
       };
     },
 
-    async claimNextPendingItem(connectionId, options = {}) {
+    async reclaimStaleItems(connectionId, options = {}) {
       const now = options.now ?? new Date();
       const staleMinutes = options.staleMinutes ?? 15;
       const staleThreshold = new Date(now.getTime() - staleMinutes * 60 * 1000);
 
-      // Reclaim stale processing items
-      await prisma.financialRecordSyncItem.updateMany({
+      const res = await prisma.financialRecordSyncItem.updateMany({
         where: {
           connectionId,
           status: "PROCESSING",
@@ -465,6 +547,159 @@ export function createFinancialRecordRepository(
           status: "PENDING",
         },
       });
+      return res.count;
+    },
+
+    async persistPrefetchedBatch(connectionId, records, now = new Date()) {
+      // Deduplicate by sourceId keeping latest payload and excluding legacy records
+      const dedupedMap = new Map<string, NormalizedFinancialRecord>();
+      for (const record of records) {
+        const sid = String(record.sourceId ?? "").trim();
+        if (!sid || /^(HUSTLER_LEGACY|GLOBALLINK_LEGACY):/i.test(sid)) {
+          continue;
+        }
+        dedupedMap.set(sid, record);
+      }
+
+      const uniqueRecords = Array.from(dedupedMap.values());
+      if (uniqueRecords.length === 0) {
+        return { results: [], inserted: 0, updated: 0, unchanged: 0 };
+      }
+
+      const allResults: BatchPersistItemResult[] = [];
+      let totalInserted = 0;
+      let totalUpdated = 0;
+      let totalUnchanged = 0;
+
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < uniqueRecords.length; i += BATCH_SIZE) {
+        const chunk = uniqueRecords.slice(i, i + BATCH_SIZE);
+        const chunkSourceIds = chunk.map((r) => r.sourceId);
+
+        // 1. Confirm which items exist in sync queue (matching claimNextPendingItem semantics)
+        const existingSyncItems = await prisma.financialRecordSyncItem.findMany({
+          where: {
+            connectionId,
+            sourceId: { in: chunkSourceIds },
+          },
+          select: { sourceId: true },
+        });
+        const syncItemSet = new Set(existingSyncItems.map((it) => it.sourceId));
+        const validRecords = chunk.filter((r) => syncItemSet.has(r.sourceId));
+
+        if (validRecords.length === 0) {
+          continue;
+        }
+
+        const validSourceIds = validRecords.map((r) => r.sourceId);
+
+        // 2. Load all existing FinancialRecords for this chunk in a single query
+        const existingRecords = await prisma.financialRecord.findMany({
+          where: {
+            connectionId,
+            sourceId: { in: validSourceIds },
+          },
+        });
+        const existingBySourceId = new Map(
+          existingRecords.map((rec) => [rec.sourceId, rec]),
+        );
+
+        // 3. Classify in memory: inserted vs updated vs unchanged
+        const toInsert: NormalizedFinancialRecord[] = [];
+        const toUpdate: Array<{ id: string; record: NormalizedFinancialRecord }> = [];
+        const unchangedIds: string[] = [];
+        const chunkResults: BatchPersistItemResult[] = [];
+
+        for (const record of validRecords) {
+          const existing = existingBySourceId.get(record.sourceId);
+          if (!existing) {
+            toInsert.push(record);
+            chunkResults.push({ sourceId: record.sourceId, action: "inserted" });
+          } else if (hasFinancialRecordChanges(existing, record)) {
+            toUpdate.push({ id: existing.id, record });
+            chunkResults.push({ sourceId: record.sourceId, action: "updated" });
+          } else {
+            unchangedIds.push(existing.id);
+            chunkResults.push({ sourceId: record.sourceId, action: "unchanged" });
+          }
+        }
+
+        // 4. Atomically apply inserts, updates, unchanged lastSeenAt batch, and sync item completions
+        await prisma.$transaction(
+          async (tx) => {
+            if (toInsert.length > 0) {
+              await tx.financialRecord.createMany({
+                data: toInsert.map((rec) =>
+                  buildFinancialRecordCreateData(connectionId, rec, now),
+                ),
+                skipDuplicates: true,
+              });
+            }
+
+            for (const item of toUpdate) {
+              await tx.financialRecord.update({
+                where: { id: item.id },
+                data: buildFinancialRecordUpdateData(item.record, now),
+              });
+            }
+
+            if (unchangedIds.length > 0) {
+              await tx.financialRecord.updateMany({
+                where: { id: { in: unchangedIds } },
+                data: { lastSeenAt: now },
+              });
+            }
+
+            await tx.financialRecordSyncItem.updateMany({
+              where: {
+                connectionId,
+                sourceId: { in: validSourceIds },
+              },
+              data: {
+                status: "COMPLETED",
+                attemptCount: { increment: 1 },
+                lastAttemptAt: now,
+                completedAt: now,
+                lastError: null,
+                lastHttpStatus: 200,
+              },
+            });
+          },
+          { maxWait: 15_000, timeout: 30_000 },
+        );
+
+        totalInserted += toInsert.length;
+        totalUpdated += toUpdate.length;
+        totalUnchanged += unchangedIds.length;
+        allResults.push(...chunkResults);
+      }
+
+      return {
+        results: allResults,
+        inserted: totalInserted,
+        updated: totalUpdated,
+        unchanged: totalUnchanged,
+      };
+    },
+
+    async claimNextPendingItem(connectionId, options = {}) {
+      const now = options.now ?? new Date();
+      const staleMinutes = options.staleMinutes ?? 15;
+      const staleThreshold = new Date(now.getTime() - staleMinutes * 60 * 1000);
+
+      if (!options.skipReclaim) {
+        // Reclaim stale processing items
+        await prisma.financialRecordSyncItem.updateMany({
+          where: {
+            connectionId,
+            status: "PROCESSING",
+            lastAttemptAt: { lt: staleThreshold },
+          },
+          data: {
+            status: "PENDING",
+          },
+        });
+      }
 
       // Claim target item
       if (options.specificSourceId) {

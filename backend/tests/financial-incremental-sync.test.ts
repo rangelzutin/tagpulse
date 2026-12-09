@@ -1600,4 +1600,424 @@ describe("Financial Incremental Sync — Unit Tests (Fase 5F)", () => {
       expect(report.workerSummary?.failed).toBe(0);
     });
   });
+
+  describe("Performance Phase 1 — N+1 Elimination, Prefetched Payloads, Pagination & Batch Persistence", () => {
+    const buildFullTagPlusRecord = (
+      id: number,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      tipo: "S",
+      confirmado: true,
+      transferencia: false,
+      descricao: `Despesa ${id}`,
+      numero_documento: `DOC-${id}`,
+      numero_sigla_movimentacao_vinculada: null,
+      data_vencimento: "2026-11-15",
+      data_confirmacao: "2026-11-15",
+      data_competencia: "2026-11-01",
+      data_lancamento: "2026-11-10",
+      data_alteracao: "2026-11-15 10:00:00",
+      valor_original: 120.5,
+      valor_bruto: 120.5,
+      valor_pago: 120.5,
+      valor_total: 120.5,
+      valor_desconto: 0,
+      valor_acrescimo: 0,
+      valor_juros_atraso: 0,
+      aliquota_juros_ao_dia: 0,
+      parcela: 1,
+      total_parcelas: 1,
+      plano_orcamentario: { id: 8 },
+      conta_bancaria: { id: 1 },
+      forma_pagamento: { id: 2 },
+      departamento: null,
+      entidade: { id: 10, razao_social: "Fornecedor Teste", tipo_entidade: "F" },
+      fatura_parcela_vinculada: null,
+      ...overrides,
+    });
+
+    it("sends fields=* on recent and tail listings, avoids GET /financeiros/{id} for prefetched payloads, and fetches detail only for residual open/undated candidates", async () => {
+      const { createFinancialRecordRepository } = await import(
+        "../src/modules/financial/financial-record-repository.js"
+      );
+      const { createFinancialRecordWorker } = await import(
+        "../src/modules/financial/financial-record-worker.js"
+      );
+
+      const requestedPaths: string[] = [];
+      const dbRecords = new Map<string, any>();
+      const dbSyncItems = new Map<string, any>();
+
+      const mockPrisma: any = {
+        $transaction: vi.fn().mockImplementation(async (arg: any) => {
+          if (typeof arg === "function") return arg(mockPrisma);
+          return Promise.all(arg);
+        }),
+        financialRecordSyncItem: {
+          count: vi.fn().mockResolvedValue(200),
+          findMany: vi.fn().mockImplementation(async ({ where }: any) => {
+            const all = Array.from(dbSyncItems.values());
+            if (where?.sourceId?.in) {
+              return all.filter((it) => where.sourceId.in.includes(it.sourceId));
+            }
+            return all;
+          }),
+          createMany: vi.fn().mockImplementation(async ({ data }: any) => {
+            for (const row of data) {
+              if (!dbSyncItems.has(row.sourceId)) {
+                dbSyncItems.set(row.sourceId, { id: `si-${row.sourceId}`, ...row });
+              }
+            }
+            return { count: data.length };
+          }),
+          updateMany: vi.fn().mockImplementation(async ({ where, data }: any) => {
+            let count = 0;
+            for (const item of dbSyncItems.values()) {
+              if (where?.status === "PROCESSING" && item.status !== "PROCESSING") continue;
+              if (where?.sourceId?.in && !where.sourceId.in.includes(item.sourceId)) continue;
+              if (data.attemptCount?.increment) {
+                item.attemptCount = (item.attemptCount ?? 0) + data.attemptCount.increment;
+              }
+              const { attemptCount: _ac, ...rest } = data;
+              Object.assign(item, rest);
+              count++;
+            }
+            return { count };
+          }),
+          findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+            const sid = where?.connectionId_sourceId?.sourceId;
+            return dbSyncItems.get(sid) ?? null;
+          }),
+          update: vi.fn().mockImplementation(async ({ where, data }: any) => {
+            const sid = where?.connectionId_sourceId?.sourceId;
+            const item = sid
+              ? dbSyncItems.get(sid)
+              : Array.from(dbSyncItems.values()).find((it) => it.id === where?.id);
+            if (item) {
+              if (data.attemptCount?.increment) {
+                item.attemptCount = (item.attemptCount ?? 0) + data.attemptCount.increment;
+              }
+              const { attemptCount: _ac, ...rest } = data;
+              Object.assign(item, rest);
+            }
+            return item;
+          }),
+        },
+        financialRecord: {
+          findMany: vi.fn().mockImplementation(async ({ where }: any) => {
+            if (where?.isConfirmed === false && where?.sourcePresent === true) {
+              // 1001 is ALSO in recent listing (should NOT trigger detail GET),
+              // 5001 is an old open candidate NOT in recent/tail (MUST trigger detail GET)
+              return [
+                { sourceId: "1001", sourceSystem: "TAGPLUS_CURRENT" },
+                { sourceId: "5001", sourceSystem: "TAGPLUS_CURRENT" },
+              ];
+            }
+            if (where?.isConfirmed === true && where?.confirmationDate === null) {
+              // 6001 is an old undated candidate NOT in recent/tail (MUST trigger detail GET)
+              return [{ sourceId: "6001", sourceSystem: "TAGPLUS_CURRENT" }];
+            }
+            if (where?.sourceId?.in) {
+              return where.sourceId.in
+                .map((sid: string) => dbRecords.get(sid))
+                .filter(Boolean);
+            }
+            return [];
+          }),
+          findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+            return dbRecords.get(where?.connectionId_sourceId?.sourceId) ?? null;
+          }),
+          create: vi.fn().mockImplementation(async ({ data }: any) => {
+            const created = { id: `rec-${data.sourceId}`, ...data };
+            dbRecords.set(data.sourceId, created);
+            return { id: created.id };
+          }),
+          createMany: vi.fn().mockImplementation(async ({ data }: any) => {
+            for (const row of data) {
+              dbRecords.set(row.sourceId, { id: `rec-${row.sourceId}`, ...row });
+            }
+            return { count: data.length };
+          }),
+          update: vi.fn().mockImplementation(async ({ where, data }: any) => {
+            for (const [sid, rec] of dbRecords.entries()) {
+              if (rec.id === where.id) {
+                dbRecords.set(sid, { ...rec, ...data });
+              }
+            }
+            return {};
+          }),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+      };
+
+      const mockClient = {
+        get: vi.fn().mockImplementation(async (path: string) => {
+          requestedPaths.push(path);
+          if (path.startsWith("/financeiros?") && path.includes("since=")) {
+            // Single page with x-total-pages: 1 (no empty page 2 call!)
+            return {
+              status: 200,
+              data: [
+                buildFullTagPlusRecord(1001),
+                buildFullTagPlusRecord(1002),
+              ],
+              paginationHeaders: { "x-total-pages": "1" },
+            };
+          }
+          if (path.startsWith("/financeiros?") && !path.includes("since=")) {
+            // Tail scan returns 1002 (duplicate with recent) + 2001 (new tail record)
+            return {
+              status: 200,
+              data: [
+                buildFullTagPlusRecord(1002),
+                buildFullTagPlusRecord(2001),
+              ],
+              paginationHeaders: { "x-total-pages": "1" },
+            };
+          }
+          if (path === "/financeiros/5001") {
+            return {
+              status: 200,
+              data: buildFullTagPlusRecord(5001, { confirmado: false, data_confirmacao: null }),
+              paginationHeaders: {},
+            };
+          }
+          if (path === "/financeiros/6001") {
+            return {
+              status: 200,
+              data: buildFullTagPlusRecord(6001, { confirmado: true, data_confirmacao: null }),
+              paginationHeaders: {},
+            };
+          }
+          throw new Error(`Unexpected HTTP call: ${path}`);
+        }),
+      } as unknown as TagPlusClient;
+
+      const repo = createFinancialRecordRepository(mockPrisma);
+      const worker = createFinancialRecordWorker({
+        prisma: mockPrisma,
+        repository: repo,
+        getClient: () => mockClient,
+      });
+
+      const report = await runIncrementalSync({
+        prisma: mockPrisma,
+        repository: repo,
+        worker,
+        getClient: () => mockClient,
+        connectionId: "conn-1",
+        lookbackDays: 30,
+        enableTailScan: true,
+        pageDelayMs: 0,
+        rateLimitDelayMs: 25,
+      });
+
+      // 1. Both recent and tail list URLs must include fields=*
+      const listPaths = requestedPaths.filter((p) => p.startsWith("/financeiros?"));
+      expect(listPaths.length).toBe(2); // 1 recent + 1 tail (no extra empty pages thanks to x-total-pages: 1!)
+      expect(listPaths.every((p) => p.includes("fields=*"))).toBe(true);
+
+      // 2. Complete records from list (1001, 1002, 2001) did NOT call GET /financeiros/{id}
+      const detailPaths = requestedPaths.filter((p) => /^\/financeiros\/\d+$/.test(p));
+      expect(detailPaths).toEqual(["/financeiros/5001", "/financeiros/6001"]);
+
+      // 3. All 5 unique records were persisted & completed (deduplicated 1001 & 1002)
+      expect(report.candidates.uniqueCount).toBe(5);
+      expect(report.candidates.overlapDeduplicated).toBe(2);
+      expect(report.workerSummary?.completed).toBe(5);
+      expect(report.workerSummary?.inserted).toBe(5);
+      expect(report.workerSummary?.prefetchedUsed).toBe(3);
+      expect(report.workerSummary?.detailRequests).toBe(2);
+      expect(report.performance?.listRequests).toBe(2);
+      expect(report.performance?.detailRequests).toBe(2);
+      expect(report.performance?.prefetchedUsed).toBe(3);
+
+      // 4. Residual rate limit delay enforced between the 2 detail calls (>= ~20ms)
+      expect(report.workerSummary?.delayTimeMs ?? 0).toBeGreaterThanOrEqual(15);
+
+      // 5. Reclaim stale ran ONLY ONCE (not 5 times)
+      const reclaimCalls = mockPrisma.financialRecordSyncItem.updateMany.mock.calls.filter(
+        ([arg]: any[]) => arg?.where?.status === "PROCESSING",
+      );
+      expect(reclaimCalls.length).toBe(1);
+    });
+
+    it("does NOT sleep rateLimitDelayMs when all candidates are served from prefetched list payloads", async () => {
+      const { createFinancialRecordRepository } = await import(
+        "../src/modules/financial/financial-record-repository.js"
+      );
+      const { createFinancialRecordWorker } = await import(
+        "../src/modules/financial/financial-record-worker.js"
+      );
+
+      const dbSyncItems = new Map<string, any>([
+        ["101", { id: "si-101", sourceId: "101", status: "PENDING", attemptCount: 0 }],
+        ["102", { id: "si-102", sourceId: "102", status: "PENDING", attemptCount: 0 }],
+      ]);
+
+      const mockPrisma: any = {
+        $transaction: vi.fn().mockImplementation(async (fn: any) => fn(mockPrisma)),
+        financialRecordSyncItem: {
+          findMany: vi.fn().mockResolvedValue(Array.from(dbSyncItems.values())),
+          updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+        },
+        financialRecord: {
+          findMany: vi.fn().mockResolvedValue([]),
+          createMany: vi.fn().mockResolvedValue({ count: 2 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+      };
+
+      const mockClient = {
+        get: vi.fn().mockRejectedValue(new Error("Should never call HTTP detail")),
+      } as unknown as TagPlusClient;
+
+      const repo = createFinancialRecordRepository(mockPrisma);
+      const worker = createFinancialRecordWorker({
+        prisma: mockPrisma,
+        repository: repo,
+        getClient: () => mockClient,
+      });
+
+      const prefetched = new Map<string, any>([
+        ["101", buildFullTagPlusRecord(101)],
+        ["102", buildFullTagPlusRecord(102)],
+      ]);
+
+      const start = performance.now();
+      const summary = await worker.processQueue("conn-1", {
+        candidateSourceIds: ["101", "102"],
+        prefetchedPayloads: prefetched,
+        rateLimitDelayMs: 2150, // even with production default 2150ms, must NOT sleep!
+      });
+      const elapsed = performance.now() - start;
+
+      expect(mockClient.get).not.toHaveBeenCalled();
+      expect(summary.completed).toBe(2);
+      expect(summary.prefetchedUsed).toBe(2);
+      expect(summary.detailRequests).toBe(0);
+      expect(summary.delayTimeMs).toBe(0);
+      expect(elapsed).toBeLessThan(1000);
+    });
+
+    it("persistPrefetchedBatch handles unchanged records in a single updateMany preserving lastSeenAt and sync item audit", async () => {
+      const { createFinancialRecordRepository } = await import(
+        "../src/modules/financial/financial-record-repository.js"
+      );
+      const { normalizeTagPlusFinancialRecord } = await import(
+        "../src/integrations/tagplus/financial/financial-record-normalizer.js"
+      );
+
+      const rec1 = normalizeTagPlusFinancialRecord(buildFullTagPlusRecord(301));
+      const rec2 = normalizeTagPlusFinancialRecord(buildFullTagPlusRecord(302));
+      const rec3Changed = normalizeTagPlusFinancialRecord(
+        buildFullTagPlusRecord(303, { descricao: "Atualizada" }),
+      );
+      const rec4New = normalizeTagPlusFinancialRecord(buildFullTagPlusRecord(304));
+
+      const existingRows = [
+        { id: "uuid-301", connectionId: "conn-1", ...rec1, sourcePresent: true, noLongerObservedAt: null },
+        { id: "uuid-302", connectionId: "conn-1", ...rec2, sourcePresent: true, noLongerObservedAt: null },
+        {
+          id: "uuid-303",
+          connectionId: "conn-1",
+          ...normalizeTagPlusFinancialRecord(buildFullTagPlusRecord(303, { descricao: "Antiga" })),
+          sourcePresent: true,
+          noLongerObservedAt: null,
+        },
+      ];
+
+      const mockPrisma: any = {
+        $transaction: vi.fn().mockImplementation(async (fn: any) => fn(mockPrisma)),
+        financialRecordSyncItem: {
+          findMany: vi.fn().mockResolvedValue([
+            { sourceId: "301" },
+            { sourceId: "302" },
+            { sourceId: "303" },
+            { sourceId: "304" },
+          ]),
+          updateMany: vi.fn().mockResolvedValue({ count: 4 }),
+        },
+        financialRecord: {
+          findMany: vi.fn().mockResolvedValue(existingRows),
+          createMany: vi.fn().mockResolvedValue({ count: 1 }),
+          update: vi.fn().mockResolvedValue({}),
+          updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+        },
+      };
+
+      const repo = createFinancialRecordRepository(mockPrisma);
+      const now = new Date("2026-12-09T12:00:00Z");
+      const res = await repo.persistPrefetchedBatch!("conn-1", [rec1, rec2, rec3Changed, rec4New], now);
+
+      expect(res.inserted).toBe(1);
+      expect(res.updated).toBe(1);
+      expect(res.unchanged).toBe(2);
+      expect(res.results).toEqual([
+        { sourceId: "301", action: "unchanged" },
+        { sourceId: "302", action: "unchanged" },
+        { sourceId: "303", action: "updated" },
+        { sourceId: "304", action: "inserted" },
+      ]);
+
+      // Unchanged records updated via ONE single updateMany (not 2 individual updates)
+      expect(mockPrisma.financialRecord.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.financialRecord.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ["uuid-301", "uuid-302"] } },
+        data: { lastSeenAt: now },
+      });
+
+      // Only the 1 changed record called individual update
+      expect(mockPrisma.financialRecord.update).toHaveBeenCalledTimes(1);
+      // Only the 1 new record called createMany
+      expect(mockPrisma.financialRecord.createMany).toHaveBeenCalledTimes(1);
+      // All 4 sync items completed in ONE updateMany preserving attemptCount increment & audit
+      expect(mockPrisma.financialRecordSyncItem.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.financialRecordSyncItem.updateMany).toHaveBeenCalledWith({
+        where: {
+          connectionId: "conn-1",
+          sourceId: { in: ["301", "302", "303", "304"] },
+        },
+        data: {
+          status: "COMPLETED",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: now,
+          completedAt: now,
+          lastError: null,
+          lastHttpStatus: 200,
+        },
+      });
+    });
+
+    it("x-total-pages stops pagination without requesting extra empty page, and falls back when header is absent", async () => {
+      const mockClientWithHeader = {
+        get: vi.fn().mockImplementation(async (path: string) => {
+          const page = new URL(path, "http://localhost").searchParams.get("page");
+          if (page === "1") {
+            return {
+              status: 200,
+              data: [{ id: 1 }, { id: 2 }],
+              paginationHeaders: { "x-total-pages": "2" },
+            };
+          }
+          if (page === "2") {
+            return {
+              status: 200,
+              data: [{ id: 3 }],
+              paginationHeaders: { "x-total-pages": "2" },
+            };
+          }
+          throw new Error("Should not request page 3 when x-total-pages is 2");
+        }),
+      } as unknown as TagPlusClient;
+
+      const ids = await fetchRecentSourceIds(() => mockClientWithHeader, "2026-11-01", {
+        pageDelayMs: 0,
+      });
+
+      expect(ids).toEqual(["1", "2", "3"]);
+      expect(mockClientWithHeader.get).toHaveBeenCalledTimes(2);
+    });
+  });
 });

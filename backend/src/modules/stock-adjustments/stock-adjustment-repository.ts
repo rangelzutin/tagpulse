@@ -377,42 +377,57 @@ export function createStockAdjustmentRepository(
       sourceIds: string[],
       catalogSeenAt: Date = new Date(),
     ): Promise<CatalogUpsertResult> {
+      const uniqueIds = Array.from(
+        new Set(sourceIds.map((id) => String(id).trim())),
+      ).filter(Boolean);
       let newlyDiscovered = 0;
       let alreadyKnown = 0;
 
-      for (const sourceId of sourceIds) {
-        const existing = await prisma.stockAdjustmentSyncItem.findUnique({
+      const BATCH_SIZE = 500;
+      for (let i = 0; i < uniqueIds.length; i += BATCH_SIZE) {
+        const batch = uniqueIds.slice(i, i + BATCH_SIZE);
+
+        const existingItems = await prisma.stockAdjustmentSyncItem.findMany({
           where: {
-            connectionId_sourceId: { connectionId, sourceId },
+            connectionId,
+            sourceId: { in: batch },
           },
-          select: { status: true },
+          select: { sourceId: true },
         });
 
-        if (!existing) {
-          newlyDiscovered++;
-          await prisma.stockAdjustmentSyncItem.create({
-            data: {
+        const existingSet = new Set(existingItems.map((item) => item.sourceId));
+        const newIds = batch.filter((id) => !existingSet.has(id));
+        const knownIds = batch.filter((id) => existingSet.has(id));
+
+        if (newIds.length > 0) {
+          await prisma.stockAdjustmentSyncItem.createMany({
+            data: newIds.map((sourceId) => ({
               connectionId,
               sourceId,
               status: "PENDING",
               catalogSeenAt,
-            },
+            })),
+            skipDuplicates: true,
           });
-        } else {
-          alreadyKnown++;
-          await prisma.stockAdjustmentSyncItem.update({
+          newlyDiscovered += newIds.length;
+        }
+
+        if (knownIds.length > 0) {
+          await prisma.stockAdjustmentSyncItem.updateMany({
             where: {
-              connectionId_sourceId: { connectionId, sourceId },
+              connectionId,
+              sourceId: { in: knownIds },
             },
             data: {
               catalogSeenAt,
             },
           });
+          alreadyKnown += knownIds.length;
         }
       }
 
       return {
-        total: sourceIds.length,
+        total: uniqueIds.length,
         newlyDiscovered,
         alreadyKnown,
       };

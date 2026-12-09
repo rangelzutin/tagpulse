@@ -62,6 +62,27 @@ describe("TagPlus client", () => {
     });
   });
 
+  it("extracts x-total-pages into paginationHeaders when provided by TagPlus", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify([{ id: 1 }]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Total-Pages": "7",
+          "X-Total-Count": "650",
+        },
+      }),
+    );
+    const client = createClient(fetchMock);
+
+    const result = await client.get<{ id: number }[]>("/financeiros?page=1&per_page=100&fields=*");
+
+    expect(result.paginationHeaders).toEqual({
+      "x-total-pages": "7",
+      "x-total-count": "650",
+    });
+  });
+
   it.each([401, 403])(
     "handles HTTP %i without exposing credentials",
     async (status) => {

@@ -12,6 +12,7 @@ import {
 
 import { parseTagPlusCivilDate } from "../../integrations/tagplus/stock-adjustments/stock-adjustment-normalizer.js";
 import type { FinancialRecordRepository } from "../financial/financial-record-repository.js";
+import { parseTotalPagesHeader } from "../financial/financial-incremental-sync.js";
 
 export interface CatalogScanResult {
   totalDiscovered: number;
@@ -47,6 +48,11 @@ export interface LightweightSyncResult {
   candidateIds: string[];
   workerSummary: StockAdjustmentWorkerSummary;
   elapsedMs: number;
+  listRequests?: number | undefined;
+  pagesFetched?: number | undefined;
+  apiTimeMs?: number | undefined;
+  dbTimeMs?: number | undefined;
+  delayTimeMs?: number | undefined;
 }
 
 export function extractAeNumber(raw: string): string | null {
@@ -116,6 +122,7 @@ export function createStockAdjustmentSyncRunner(
       const client = deps.getClient();
 
       let page = 1;
+      let pagesFetched = 0;
       let totalDiscovered = 0;
       let newlyDiscovered = 0;
       let alreadyKnown = 0;
@@ -126,11 +133,12 @@ export function createStockAdjustmentSyncRunner(
         const response = await client.get<Array<{ id?: number | string | undefined }>>(`/ajustes_estoque?page=${page}&per_page=100`);
         const items = response.data;
 
-        // Terminal condition: strictly empty array []
+        // Terminal condition: strictly empty array [] OR x-total-pages reached
         if (!Array.isArray(items) || items.length === 0) {
           break;
         }
 
+        pagesFetched++;
         const pageSourceIds = items
           .filter((it) => it && it.id != null)
           .map((it) => String(it.id));
@@ -153,7 +161,12 @@ export function createStockAdjustmentSyncRunner(
           }
         }
 
-        // Even if page returned < 100, do not terminate early! Advance page until []
+        const totalPages = parseTotalPagesHeader(response.paginationHeaders);
+        if (totalPages !== null && page >= totalPages) {
+          break;
+        }
+
+        // Even if page returned < 100 without x-total-pages, do not terminate early! Advance page until []
         page++;
       }
 
@@ -161,7 +174,7 @@ export function createStockAdjustmentSyncRunner(
         totalDiscovered,
         newlyDiscovered,
         alreadyKnown,
-        pagesFetched: page - 1,
+        pagesFetched,
         sourceIds: allSourceIds,
         elapsedMs: Math.round(performance.now() - startTime),
       };
@@ -228,6 +241,10 @@ export function createStockAdjustmentSyncRunner(
 
       const client = deps.getClient();
       let page = 1;
+      let pagesFetched = 0;
+      let listRequests = 0;
+      let listApiTimeMs = 0;
+      let listDbTimeMs = 0;
       let totalDiscovered = 0;
       let newlyDiscovered = 0;
       let recentEligibleCount = 0;
@@ -236,6 +253,8 @@ export function createStockAdjustmentSyncRunner(
       const catalogSeenAt = new Date();
 
       while (true) {
+        const apiStart = performance.now();
+        listRequests++;
         const response = await client.get<
           Array<{
             id?: number | string | undefined;
@@ -244,12 +263,14 @@ export function createStockAdjustmentSyncRunner(
             data_confirmacao?: unknown;
           }>
         >(`/ajustes_estoque?page=${page}&per_page=100`);
+        listApiTimeMs += performance.now() - apiStart;
         const items = response.data;
 
         if (!Array.isArray(items) || items.length === 0) {
           break;
         }
 
+        pagesFetched++;
         const pageSourceIds: string[] = [];
 
         for (const raw of items) {
@@ -279,11 +300,13 @@ export function createStockAdjustmentSyncRunner(
 
         if (pageSourceIds.length > 0) {
           totalDiscovered += pageSourceIds.length;
+          const dbStart = performance.now();
           const upsertRes = await repository.upsertCatalogItems(
             connectionId,
             pageSourceIds,
             catalogSeenAt,
           );
+          listDbTimeMs += performance.now() - dbStart;
           newlyDiscovered += upsertRes.newlyDiscovered;
 
           if (options.onPageFetched) {
@@ -291,10 +314,16 @@ export function createStockAdjustmentSyncRunner(
           }
         }
 
+        const totalPages = parseTotalPagesHeader(response.paginationHeaders);
+        if (totalPages !== null && page >= totalPages) {
+          break;
+        }
+
         page++;
       }
 
       // 3. Buscar no banco local quaisquer ajustes já conhecidos com número sinalizado por movimento AE
+      const dbExtraStart = performance.now();
       if (aeNumbers.size > 0 && deps.prisma?.stockAdjustment) {
         const localMatches = await deps.prisma.stockAdjustment.findMany({
           where: {
@@ -319,6 +348,7 @@ export function createStockAdjustmentSyncRunner(
       for (const p of pendingSyncItems) {
         candidateIds.add(p.sourceId);
       }
+      listDbTimeMs += performance.now() - dbExtraStart;
 
       const candidateIdList = Array.from(candidateIds);
       options?.onCandidatesDiscovered?.(candidateIdList);
@@ -361,6 +391,11 @@ export function createStockAdjustmentSyncRunner(
         candidateIds: candidateIdList,
         workerSummary,
         elapsedMs: Math.round(performance.now() - startTime),
+        listRequests,
+        pagesFetched,
+        apiTimeMs: Math.round(listApiTimeMs + (workerSummary.apiTimeMs ?? 0)),
+        dbTimeMs: Math.round(listDbTimeMs + (workerSummary.dbTimeMs ?? 0)),
+        delayTimeMs: Math.round(workerSummary.delayTimeMs ?? 0),
       };
     },
   };
