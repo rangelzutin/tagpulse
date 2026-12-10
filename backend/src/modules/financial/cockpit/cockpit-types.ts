@@ -2,6 +2,7 @@ export type CockpitSourceType = "AUTOMATIC" | "MANUAL" | "ESTIMATED";
 export type CockpitConfidence = "CONFIRMED" | "EXPECTED" | "ESTIMATED";
 export type ManualReceivableStatus = "OPEN" | "RECEIVED" | "CANCELLED";
 export type ManualPayableStatus = "OPEN" | "PAID" | "CANCELLED";
+export type FixedCostWindowMonths = 3 | 6;
 
 export type InvestmentType =
   | "ESTOQUE"
@@ -12,10 +13,37 @@ export type InvestmentType =
 
 export type SimulationRiskLevel = "SAFE" | "ATTENTION" | "RISKY";
 
-export interface FinancialAccountBalanceDto {
+export interface FinancialAccountDto {
   id: string;
   name: string;
+  type: string;
+  displayOrder: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFinancialAccountInput {
+  name: string;
+  type?: string | undefined;
+  displayOrder?: number | undefined;
+  active?: boolean | undefined;
+}
+
+export interface UpdateFinancialAccountInput {
+  name?: string | undefined;
+  type?: string | undefined;
+  displayOrder?: number | undefined;
+  active?: boolean | undefined;
+}
+
+export interface FinancialAccountBalanceDto {
+  id: string;
+  accountId?: string | null | undefined;
+  name: string;
   accountType: string;
+  displayOrder?: number | undefined;
+  active?: boolean | undefined;
   balance: number;
   referenceDate: string; // YYYY-MM-DD
   notes: string | null;
@@ -24,6 +52,7 @@ export interface FinancialAccountBalanceDto {
 }
 
 export interface CreateAccountBalanceInput {
+  accountId?: string | undefined;
   name: string;
   accountType?: string | undefined;
   balance: number;
@@ -100,6 +129,7 @@ export interface UpdateManualPayableInput {
 export interface FinancialCockpitSettingsDto {
   minimumReserve: number;
   projectionHorizonMonths: number;
+  fixedCostWindowMonths: FixedCostWindowMonths;
   defaultFixedCostEstimate: number;
   updatedAt: string;
 }
@@ -107,21 +137,90 @@ export interface FinancialCockpitSettingsDto {
 export interface UpdateCockpitSettingsInput {
   minimumReserve?: number | undefined;
   projectionHorizonMonths?: number | undefined;
+  fixedCostWindowMonths?: FixedCostWindowMonths | undefined;
   defaultFixedCostEstimate?: number | undefined;
+}
+
+export interface CockpitDrilldownItemDto {
+  id: string;
+  sourceId?: string | null | undefined;
+  counterparty: string; // Cliente ou Fornecedor / Descrição
+  description: string;
+  documentNumber: string | null;
+  category: string | null;
+  amount: number;
+  dueDate: string; // YYYY-MM-DD
+  origin: "TAGPLUS" | "CARD" | "MANUAL" | "OTHER";
+  sourceSystem?: string | undefined;
+  status: "OVERDUE" | "OPEN";
+  confidence: CockpitConfidence;
+  isFixedOperational?: boolean | undefined;
+  installmentNumber?: number | null | undefined;
+  installmentCount?: number | null | undefined;
+}
+
+export interface CockpitDrilldownGroupDto {
+  bucketKey: string; // "OVERDUE" | "YYYY-MM"
+  label: string; // "Vencidos" | "Dez/2026" ...
+  isOverdue: boolean;
+  count: number;
+  subtotal: number;
+  items: CockpitDrilldownItemDto[];
+}
+
+export interface CockpitDrilldownDto {
+  totalAmount: number;
+  totalCount: number;
+  overdueAmount: number;
+  overdueCount: number;
+  currentMonthAmount: number;
+  currentMonthCount: number;
+  futureMonthsAmount: number;
+  futureMonthsCount: number;
+  groups: CockpitDrilldownGroupDto[];
+}
+
+export interface HistoricalFixedCostMonthDto {
+  month: string; // YYYY-MM
+  monthLabel: string;
+  totalFixedCost: number;
+  isCompleteComparable: boolean;
+  byCategory: Record<string, number>;
+}
+
+export interface FixedCostProjectionModelDto {
+  windowMonths: FixedCostWindowMonths;
+  average3m: number;
+  average6m: number;
+  activeAverage: number;
+  monthsUsed3m: string[];
+  monthsUsed6m: string[];
+  activeMonthsUsed: string[];
+  paidFixedCurrentMonth: number;
+  includedCategories: string[];
+  monthlyHistory: HistoricalFixedCostMonthDto[];
 }
 
 export interface MonthlyProjectedFlow {
   month: string; // "YYYY-MM"
   monthKey?: string | undefined; // alias
-  monthLabel: string; // e.g. "Nov/2026"
+  monthLabel: string; // e.g. "Dez/2026"
   initialBalance: number;
   automaticInflows: number;
   manualInflows: number;
   estimatedInflows: number;
+  overdueInflows?: number | undefined;
+  currentMonthInflows?: number | undefined;
   totalInflows: number;
   automaticOutflows: number;
   manualOutflows: number;
+  knownOutflows?: number | undefined;
+  knownFixedOperationalOutflows?: number | undefined;
+  estimatedFixedCostComplement?: number | undefined;
+  totalProjectedFixedCost?: number | undefined;
   estimatedOutflows: number;
+  overdueOutflows?: number | undefined;
+  currentMonthOutflows?: number | undefined;
   totalOutflows: number;
   netCashFlow: number;
   netFlow?: number | undefined; // alias
@@ -165,9 +264,18 @@ export interface CockpitKpisDto {
   totalReceivables: number;
   automaticReceivables: number;
   manualReceivables: number;
+  overdueReceivables: number;
+  overdueReceivablesCount: number;
+  currentMonthReceivables: number;
+  futureReceivables: number;
   totalPayables: number;
   automaticPayables: number;
   manualPayables: number;
+  overduePayables: number;
+  overduePayablesCount: number;
+  currentMonthPayables: number;
+  futurePayables: number;
+  totalEstimatedFixedComplements: number;
   projectedBalance30Days: number;
   minProjectedBalance: number;
   minProjectedBalanceMonth: string;
@@ -183,12 +291,28 @@ export interface CockpitCapacityTiersDto {
   theoreticalMaxCapacity: number;
 }
 
+/**
+ * Architectural scaffolding for multi-layer investment capacity (Phase 2+).
+ * Phase 1 uses projectedFlowSafeLimit = MAX(minProjectedBalance - minimumReserve, 0).
+ * Guaranteed / probable risk-weighted layers remain explicitly null until backed by audited historical calibration.
+ */
+export interface CockpitCapacityLayersDto {
+  projectedFlowSafeLimit: number;
+  guaranteedCapacity: number | null;
+  probableCapacity: number | null;
+  theoreticalCapacity: number;
+  methodologyLabel: string;
+  methodologyNote: string;
+}
+
 export interface CockpitCompositionDto {
   inflowsByOrigin: InflowsByOrigin;
   outflowsByCategory: OutflowsByCategory;
 }
 
 export interface CockpitOverviewDto {
+  referenceDate: string;
+  horizonMonths: number;
   availableCash: number;
   totalReceivables: number;
   automaticReceivables: number;
@@ -210,6 +334,10 @@ export interface CockpitOverviewDto {
   lastManualUpdateAt?: string | null | undefined;
   kpis?: CockpitKpisDto | undefined;
   capacityTiers?: CockpitCapacityTiersDto | undefined;
+  capacityLayers?: CockpitCapacityLayersDto | undefined;
+  fixedCostModel?: FixedCostProjectionModelDto | undefined;
+  receivablesDrilldown?: CockpitDrilldownDto | undefined;
+  payablesDrilldown?: CockpitDrilldownDto | undefined;
   composition?: CockpitCompositionDto | undefined;
   inflowsByOrigin: InflowsByOrigin;
   outflowsByCategory: OutflowsByCategory;
@@ -217,6 +345,7 @@ export interface CockpitOverviewDto {
   projectedFlow: MonthlyProjectedFlow[];
   settings: FinancialCockpitSettingsDto;
   activeBalances: FinancialAccountBalanceDto[];
+  accounts?: FinancialAccountDto[] | undefined;
 }
 
 export interface SimulationInput {

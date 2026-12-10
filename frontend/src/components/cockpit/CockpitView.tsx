@@ -15,6 +15,7 @@ import {
   fetchCockpitOverview,
   updateCockpitSettings,
   type CockpitOverviewResponse,
+  type FixedCostWindowMonths,
   type UpdateCockpitSettingsInput,
 } from "../../api/cockpit";
 import { CockpitOverviewTab } from "./CockpitOverviewTab";
@@ -32,6 +33,8 @@ interface CockpitViewProps {
 export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
   const [activeTab, setActiveTab] = useState<CockpitTab>(initialTab);
   const [horizonMonths, setHorizonMonths] = useState<number>(6);
+  const [fixedCostWindowMonths, setFixedCostWindowMonths] =
+    useState<FixedCostWindowMonths>(3);
 
   const [overview, setOverview] = useState<CockpitOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,7 +61,10 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
       setError(null);
 
       try {
-        const data = await fetchCockpitOverview(horizonMonths);
+        const data = await fetchCockpitOverview(
+          horizonMonths,
+          fixedCostWindowMonths,
+        );
         if (isMountedRef.current) {
           setOverview(data);
         }
@@ -74,7 +80,7 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
         }
       }
     },
-    [horizonMonths],
+    [horizonMonths, fixedCostWindowMonths],
   );
 
   useEffect(() => {
@@ -158,6 +164,31 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
                 onClick={() => setHorizonMonths(12)}
               >
                 12M
+              </button>
+            </div>
+          </div>
+
+          {/* Fixed Cost Window Switcher (3M / 6M) */}
+          <div
+            className="tp-cockpit-horizon-selector"
+            data-testid="fixed-cost-window-selector"
+            title="Janela histórica usada na projeção automática de custos fixos"
+          >
+            <span className="tp-horizon-label">Custo Fixo:</span>
+            <div className="tp-horizon-btn-group">
+              <button
+                type="button"
+                className={`tp-btn-horizon ${fixedCostWindowMonths === 3 ? "is-active" : ""}`}
+                onClick={() => setFixedCostWindowMonths(3)}
+              >
+                3M
+              </button>
+              <button
+                type="button"
+                className={`tp-btn-horizon ${fixedCostWindowMonths === 6 ? "is-active" : ""}`}
+                onClick={() => setFixedCostWindowMonths(6)}
+              >
+                6M
               </button>
             </div>
           </div>
@@ -295,6 +326,9 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
           {activeTab === "overview" && (
             <CockpitOverviewTab
               overview={overview}
+              fixedCostWindowMonths={fixedCostWindowMonths}
+              onChangeFixedCostWindow={setFixedCostWindowMonths}
+              onBalanceUpdated={() => void loadData(true)}
               onOpenManualModal={() => setIsManualModalOpen(true)}
               onSelectTab={setActiveTab}
             />
@@ -309,6 +343,8 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
                 overview.settings?.minimumReserve ??
                 50000
               }
+              fixedCostModel={overview.fixedCostModel}
+              onChangeFixedCostWindow={setFixedCostWindowMonths}
             />
           )}
 
@@ -321,7 +357,11 @@ export function CockpitView({ initialTab = "overview" }: CockpitViewProps) {
           )}
 
           {activeTab === "simulator" && (
-            <CockpitSimulatorTab overview={overview} horizonMonths={horizonMonths} />
+            <CockpitSimulatorTab
+              overview={overview}
+              horizonMonths={horizonMonths}
+              fixedCostWindowMonths={fixedCostWindowMonths}
+            />
           )}
 
           {/* Modal de Atualização Manual */}

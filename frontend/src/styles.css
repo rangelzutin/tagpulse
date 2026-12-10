@@ -13395,3 +13395,378 @@ body {
     align-items: flex-start;
   }
 }
+
+
+/* ============================================================================
+   COCKPIT FINANCEIRO V2 — INLINE ACCOUNTS, DRILLDOWNS & AUTO FIXED COSTS
+   ============================================================================ */
+
+.tp-kpi-card-clickable {
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.tp-kpi-card-clickable:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  transform: translateY(-1px);
+  background: var(--tp-bg-surface-elevated);
+}
+
+.tp-kpi-breakdown-wrap {
+  flex-direction: column;
+  align-items: flex-start !important;
+  gap: 4px !important;
+}
+
+.tp-kpi-drilldown-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--tp-cyan-400);
+  margin-top: 2px;
+}
+
+.tp-kpi-fixed-window-row {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.tp-fixed-window-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tp-mini-pill {
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid var(--tp-border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--tp-text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tp-mini-pill:hover {
+  color: var(--tp-text-primary);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.tp-mini-pill.is-active {
+  color: var(--tp-cyan-400);
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+/* Cash Accounts Composition Card */
+.tp-cockpit-cash-accounts-card {
+  background: var(--tp-bg-card);
+  border: 1px solid var(--tp-border-subtle);
+  border-radius: var(--tp-radius-md);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tp-cash-accounts-total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--tp-radius-sm);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  font-size: 0.85rem;
+}
+
+.tp-cockpit-inline-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--tp-radius-sm);
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.3);
+  color: #fda4af;
+  font-size: 0.8rem;
+}
+
+.tp-cash-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tp-cash-account-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--tp-radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--tp-border-subtle);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tp-cash-account-row:hover {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.tp-cash-account-row.is-editing {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.tp-cash-account-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tp-cash-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tp-cash-account-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--tp-text-primary);
+  min-width: 130px;
+}
+
+.tp-cash-account-date {
+  font-size: 0.75rem;
+  color: var(--tp-text-muted);
+}
+
+.tp-cash-account-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tp-cash-account-amount {
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-text-primary);
+}
+
+.tp-cash-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  color: var(--tp-text-secondary);
+}
+
+.tp-cash-edit-btn:hover {
+  color: var(--tp-cyan-400);
+}
+
+.tp-cash-inline-form {
+  display: grid;
+  grid-template-columns: 160px 160px 1fr auto;
+  gap: 10px;
+  align-items: end;
+  padding-top: 8px;
+  border-top: 1px dashed var(--tp-border-subtle);
+}
+
+.tp-cash-inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tp-cash-inline-field label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--tp-text-muted);
+}
+
+.tp-cash-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-cash-account-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--tp-border-medium);
+}
+
+.tp-cash-total-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--tp-text-secondary);
+}
+
+.tp-cash-total-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-cyan-400);
+}
+
+/* Drilldown Modal */
+.tp-modal-cockpit-drilldown {
+  max-width: 1020px !important;
+  width: 94vw !important;
+  max-height: 88vh !important;
+}
+
+.tp-drilldown-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 22px;
+  background: #080d19;
+  border-bottom: 1px solid var(--tp-border-subtle);
+}
+
+.tp-drilldown-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: var(--tp-radius-sm);
+  background: var(--tp-bg-card);
+  border: 1px solid var(--tp-border-subtle);
+}
+
+.tp-drilldown-stat-overdue {
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.tp-drilldown-stat-label {
+  font-size: 0.72rem;
+  color: var(--tp-text-muted);
+}
+
+.tp-drilldown-stat-value {
+  font-size: 0.98rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-drilldown-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 22px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.tp-drilldown-group {
+  border: 1px solid var(--tp-border-subtle);
+  border-radius: var(--tp-radius-md);
+  background: var(--tp-bg-card);
+  overflow: hidden;
+}
+
+.tp-drilldown-group.is-overdue {
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.tp-drilldown-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--tp-border-subtle);
+}
+
+.tp-drilldown-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--tp-text-primary);
+}
+
+.tp-drilldown-group-subtotal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.tp-drilldown-main-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tp-drilldown-sub-desc {
+  font-size: 0.72rem;
+  color: var(--tp-text-muted);
+}
+
+.tp-drilldown-cat-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Projected Flow Fixed-Cost Badges & Subtexts */
+.tp-fixed-cost-banner {
+  margin-bottom: 16px;
+}
+
+.tp-fixed-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tp-col-badge-real {
+  color: #fda4af;
+}
+
+.tp-col-badge-estimated {
+  color: #fbbf24;
+}
+
+.tp-cell-sub-warning {
+  font-size: 0.68rem;
+  color: #fbbf24;
+  margin-top: 2px;
+}
+
+.tp-cell-sub-muted {
+  font-size: 0.68rem;
+  color: var(--tp-text-muted);
+  margin-top: 2px;
+}
+
+@media (max-width: 900px) {
+  .tp-cash-inline-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tp-drilldown-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

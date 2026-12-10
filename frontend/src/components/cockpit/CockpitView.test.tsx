@@ -6,6 +6,7 @@ import { CockpitProjectedFlowTab } from "./CockpitProjectedFlowTab";
 import { CockpitInvestmentCapacityTab } from "./CockpitInvestmentCapacityTab";
 import { CockpitSimulatorTab } from "./CockpitSimulatorTab";
 import { CockpitManualModal } from "./CockpitManualModal";
+import { CockpitDrilldownModal } from "./CockpitDrilldownModal";
 import type {
   CockpitOverviewResponse,
   SimulationResult,
@@ -173,11 +174,11 @@ describe("Cockpit Financeiro — Frontend Components", () => {
   };
 
   describe("CockpitOverviewTab", () => {
-    it("renders top KPIs including Available Cash, Safe Capacity, and Min Projected Balance", () => {
+    it("renders top KPIs including Available Cash, Safe Capacity, Min Projected Balance, and Cash Accounts Composition", () => {
       const html = renderToString(<CockpitOverviewTab overview={mockOverview} />);
 
-      expect(html).toContain("Capacidade Segura de Investir");
-      expect(html).toContain("100% Reserva Preservada");
+      expect(html).toContain("Capacidade Segura");
+      expect(html).toContain("Limite seguro pelo fluxo projetado");
       expect(html).toContain("Caixa Disponível Hoje");
       expect(html).toContain("Menor Saldo Projetado");
       expect(html).toContain("Fev/27");
@@ -185,8 +186,11 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       expect(html).toContain("Total a Receber");
       expect(html).toContain("Total a Pagar");
       expect(html).toContain("Reserva Mínima Operacional");
-      expect(html).toContain("Mês de Maior Pressão");
-      expect(html).toContain("Jan/27");
+      expect(html).toContain("Custo Fixo Médio (3M)");
+      expect(html).toContain("Composição do Caixa Disponível por Conta");
+      expect(html).toContain("Bradesco");
+      expect(html).toContain("Dinheiro");
+      expect(html).toContain("Editar");
     });
 
     it("renders deterministic alerts", () => {
@@ -201,10 +205,10 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       const html = renderToString(<CockpitOverviewTab overview={mockOverview} />);
 
       expect(html).toContain("Entradas por Origem");
-      expect(html).toContain("TagPlus (Recebíveis)");
-      expect(html).toContain("Cartão a Receber");
-      expect(html).toContain("Saídas por Categoria");
-      expect(html).toContain("Fornecedores");
+      expect(html).toContain("TagPlus Corrente (Automático)");
+      expect(html).toContain("Cartão a Receber (Manual)");
+      expect(html).toContain("Saídas Lançadas por Categoria");
+      expect(html).toContain("Fornecedores / Estoque");
       expect(html).toContain("Custos Fixos / Operacionais");
     });
   });
@@ -224,10 +228,12 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       expect(html).toContain("Jan/27");
       expect(html).toContain("Fev/27");
       expect(html).toContain("Entradas TagPlus");
-      expect(html).toContain("Saídas TagPlus");
+      expect(html).toContain("Saídas Conhecidas (Real)");
+      expect(html).toContain("Complemento Fixo (Estimado)");
+      expect(html).toContain("Saídas Projetadas");
       expect(html).toContain("Resultado Líquido");
       expect(html).toContain("Saldo Final");
-      expect(html).toContain("Capacidade Segura");
+      expect(html).toContain("Limite Seguro");
       expect(html).toContain("Normal");
     });
   });
@@ -238,8 +244,8 @@ describe("Cockpit Financeiro — Frontend Components", () => {
         <CockpitInvestmentCapacityTab overview={mockOverview} />,
       );
 
-      expect(html).toContain("Capacidade Segura");
-      expect(html).toContain("RECOMENDADA");
+      expect(html).toContain("Limite Seguro (Fluxo Projetado)");
+      expect(html).toContain("FLUXO PROJETADO");
       expect(html).toContain("Preserva 100% da Reserva Mínima");
 
       expect(html).toContain("Capacidade Moderada");
@@ -256,13 +262,11 @@ describe("Cockpit Financeiro — Frontend Components", () => {
         <CockpitInvestmentCapacityTab overview={mockOverview} />,
       );
 
-      expect(html).toContain("Capacidade de investimento segura");
+      expect(html).toContain("Limite Seguro pelo Fluxo Projetado");
       expect(html).toContain(
-        "é o valor máximo que pode sair do caixa sem que o menor saldo projetado fique abaixo da reserva mínima definida no horizonte analisado.",
+        "é o valor máximo que pode sair do caixa sem que o menor saldo projetado fique abaixo da reserva mínima definida no horizonte analisado",
       );
-      expect(html).toContain(
-        "Recebimentos e pagamentos são considerados rigorosamente conforme suas datas previstas",
-      );
+      expect(html).toContain("complemento automático de custos fixos");
     });
 
     it("renders configurable minimum reserve editor", () => {
@@ -383,7 +387,7 @@ describe("Cockpit Financeiro — Frontend Components", () => {
 
       const html = renderToString(<CockpitOverviewTab overview={flatBackendOverview} />);
       expect(html).toContain("Reserva Mínima Operacional");
-      expect(html).toContain("Capacidade Segura de Investir");
+      expect(html).toContain("Capacidade Segura");
     });
 
     it("renders safe empty state when overview is null", () => {
@@ -436,7 +440,7 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       }).not.toThrow();
 
       const html = renderToString(<CockpitInvestmentCapacityTab overview={flatOverview} />);
-      expect(html).toContain("Capacidade Segura");
+      expect(html).toContain("Limite Seguro (Fluxo Projetado)");
       expect(html).toContain("Capacidade Moderada");
       expect(html).toContain("Máxima Teórica");
     });
@@ -514,11 +518,119 @@ describe("Cockpit Financeiro — Frontend Components", () => {
       const html = renderToString(<CockpitOverviewTab overview={mockOverview} />);
       // Verify labels exist in tp-kpi-label
       expect(html).toContain('class="tp-kpi-label">Menor Saldo Projetado<');
-      expect(html).toContain('class="tp-kpi-label">Mês de Maior Pressão<');
       expect(html).toContain('class="tp-kpi-label">Caixa Disponível Hoje<');
+      expect(html).toContain('class="tp-kpi-label">Total a Receber<');
+      expect(html).toContain('class="tp-kpi-label">Total a Pagar<');
       // Verify month is rendered in secondary info/badge, not glued to label
       expect(html).not.toContain("Menor Saldo ProjetadoFev/27");
-      expect(html).not.toContain("Mês de Maior PressãoJan/27");
+    });
+
+    it("renders overdue badge and fixed-cost automatic model banner cleanly in V2", () => {
+      const v2Overview: CockpitOverviewResponse = {
+        ...mockOverview,
+        kpis: {
+          ...mockOverview.kpis!,
+          overdueReceivables: 7924.08,
+          overdueReceivablesCount: 10,
+          currentMonthReceivables: 16932.97,
+          futureReceivables: 29050.89,
+        },
+        fixedCostModel: {
+          windowMonths: 3,
+          average3m: 11735.97,
+          average6m: 12023.73,
+          activeAverage: 11735.97,
+          monthsUsed3m: ["2026-09", "2026-10", "2026-11"],
+          monthsUsed6m: ["2026-08", "2026-09", "2026-10", "2026-11"],
+          activeMonthsUsed: ["2026-09", "2026-10", "2026-11"],
+          paidFixedCurrentMonth: 0,
+          includedCategories: ["Pró-labore dos Sócios"],
+          monthlyHistory: [],
+        },
+      };
+
+      const overviewHtml = renderToString(<CockpitOverviewTab overview={v2Overview} />);
+      expect(overviewHtml).toContain("Vencidos (10)");
+      expect(overviewHtml).toContain("Ver parcelas");
+
+      const flowHtml = renderToString(
+        <CockpitProjectedFlowTab
+          projectedFlow={v2Overview.projectedFlow}
+          minimumReserve={50000}
+          fixedCostModel={v2Overview.fixedCostModel}
+        />,
+      );
+      expect(flowHtml).toContain("Projeção Complementar de Custos Fixos (3M)");
+      expect(flowHtml).toContain("nunca duplica custos fixos já lançados no mês");
+
+      const drilldownHtml = renderToString(
+        <CockpitDrilldownModal
+          isOpen={true}
+          kind="RECEIVABLES"
+          onClose={() => {}}
+          drilldown={{
+            totalAmount: 1696.66,
+            totalCount: 2,
+            overdueAmount: 696.66,
+            overdueCount: 1,
+            currentMonthAmount: 1000,
+            currentMonthCount: 1,
+            futureMonthsAmount: 0,
+            futureMonthsCount: 0,
+            groups: [
+              {
+                bucketKey: "OVERDUE",
+                label: "Vencidos",
+                isOverdue: true,
+                count: 1,
+                subtotal: 696.66,
+                items: [
+                  {
+                    id: "r1",
+                    sourceId: "10471",
+                    counterparty: "BLEND SHOP LTDA",
+                    description: "NF-e 2751",
+                    documentNumber: "2751",
+                    category: null,
+                    amount: 696.66,
+                    dueDate: "2026-04-20",
+                    origin: "TAGPLUS",
+                    status: "OVERDUE",
+                    confidence: "CONFIRMED",
+                  },
+                ],
+              },
+              {
+                bucketKey: "2026-12",
+                label: "Dez/2026",
+                isOverdue: false,
+                count: 1,
+                subtotal: 1000,
+                items: [
+                  {
+                    id: "r2",
+                    sourceId: "11500",
+                    counterparty: "CLIENTE ATUAL",
+                    description: "NF-e 2910",
+                    documentNumber: "2910",
+                    category: null,
+                    amount: 1000,
+                    dueDate: "2026-12-20",
+                    origin: "TAGPLUS",
+                    status: "OPEN",
+                    confidence: "CONFIRMED",
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+      );
+      expect(drilldownHtml).toContain("Detalhamento — Total a Receber");
+      expect(drilldownHtml).toContain("Vencidos");
+      expect(drilldownHtml).toContain("BLEND SHOP LTDA");
+      expect(drilldownHtml).toContain("Dez/2026");
+      expect(drilldownHtml).toContain("CLIENTE ATUAL");
     });
   });
 });

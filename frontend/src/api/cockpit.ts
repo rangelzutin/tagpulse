@@ -1,6 +1,7 @@
 export type SourceType = "AUTOMATIC" | "MANUAL" | "ESTIMATED";
 export type ConfidenceLevel = "CONFIRMED" | "EXPECTED" | "ESTIMATED";
 export type ManualStatus = "OPEN" | "RECEIVED" | "PAID" | "CANCELLED";
+export type FixedCostWindowMonths = 3 | 6;
 export type InvestmentType =
   | "ESTOQUE"
   | "MARKETING"
@@ -10,10 +11,23 @@ export type InvestmentType =
 export type RiskLevel = "SAFE" | "ATTENTION" | "RISKY";
 export type AlertSeverity = "INFO" | "WARNING" | "DANGER";
 
-export interface FinancialAccountBalance {
+export interface FinancialAccount {
   id: string;
   name: string;
+  type: string;
+  displayOrder: number;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinancialAccountBalance {
+  id: string;
+  accountId?: string | null;
+  name: string;
   accountType: string;
+  displayOrder?: number;
+  active?: boolean;
   balance: number;
   referenceDate: string;
   notes: string | null;
@@ -51,9 +65,70 @@ export interface FinancialCockpitSettings {
   id: string;
   minimumReserve: number;
   projectionHorizonMonths: number;
+  fixedCostWindowMonths?: FixedCostWindowMonths;
   defaultFixedCostEstimate: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CockpitDrilldownItem {
+  id: string;
+  sourceId?: string | null;
+  counterparty: string;
+  description: string;
+  documentNumber: string | null;
+  category: string | null;
+  amount: number;
+  dueDate: string;
+  origin: "TAGPLUS" | "CARD" | "MANUAL" | "OTHER";
+  sourceSystem?: string;
+  status: "OVERDUE" | "OPEN";
+  confidence: ConfidenceLevel;
+  isFixedOperational?: boolean;
+  installmentNumber?: number | null;
+  installmentCount?: number | null;
+}
+
+export interface CockpitDrilldownGroup {
+  bucketKey: string;
+  label: string;
+  isOverdue: boolean;
+  count: number;
+  subtotal: number;
+  items: CockpitDrilldownItem[];
+}
+
+export interface CockpitDrilldown {
+  totalAmount: number;
+  totalCount: number;
+  overdueAmount: number;
+  overdueCount: number;
+  currentMonthAmount: number;
+  currentMonthCount: number;
+  futureMonthsAmount: number;
+  futureMonthsCount: number;
+  groups: CockpitDrilldownGroup[];
+}
+
+export interface HistoricalFixedCostMonth {
+  month: string;
+  monthLabel: string;
+  totalFixedCost: number;
+  isCompleteComparable: boolean;
+  byCategory: Record<string, number>;
+}
+
+export interface FixedCostProjectionModel {
+  windowMonths: FixedCostWindowMonths;
+  average3m: number;
+  average6m: number;
+  activeAverage: number;
+  monthsUsed3m: string[];
+  monthsUsed6m: string[];
+  activeMonthsUsed: string[];
+  paidFixedCurrentMonth: number;
+  includedCategories: string[];
+  monthlyHistory: HistoricalFixedCostMonth[];
 }
 
 export interface MonthlyProjectedFlow {
@@ -64,10 +139,18 @@ export interface MonthlyProjectedFlow {
   automaticInflows: number;
   manualInflows: number;
   estimatedInflows: number;
+  overdueInflows?: number;
+  currentMonthInflows?: number;
   totalInflows: number;
   automaticOutflows: number;
   manualOutflows: number;
+  knownOutflows?: number;
+  knownFixedOperationalOutflows?: number;
+  estimatedFixedCostComplement?: number;
+  totalProjectedFixedCost?: number;
   estimatedOutflows: number;
+  overdueOutflows?: number;
+  currentMonthOutflows?: number;
   totalOutflows: number;
   netFlow: number;
   netCashFlow?: number;
@@ -117,10 +200,32 @@ export interface CockpitCapacityTiers {
   theoreticalMaxCapacity: number;
 }
 
+export interface CockpitCapacityLayers {
+  projectedFlowSafeLimit: number;
+  guaranteedCapacity: number | null;
+  probableCapacity: number | null;
+  theoreticalCapacity: number;
+  methodologyLabel: string;
+  methodologyNote: string;
+}
+
 export interface CockpitKpis {
   availableCash: number;
   totalReceivables: number;
+  automaticReceivables?: number;
+  manualReceivables?: number;
+  overdueReceivables?: number;
+  overdueReceivablesCount?: number;
+  currentMonthReceivables?: number;
+  futureReceivables?: number;
   totalPayables: number;
+  automaticPayables?: number;
+  manualPayables?: number;
+  overduePayables?: number;
+  overduePayablesCount?: number;
+  currentMonthPayables?: number;
+  futurePayables?: number;
+  totalEstimatedFixedComplements?: number;
   projectedBalance30Days: number;
   minProjectedBalance: number;
   minProjectedBalanceMonth: string;
@@ -149,6 +254,10 @@ export interface CockpitOverviewResponse {
   lastManualUpdateAt?: string | null;
   kpis?: CockpitKpis;
   capacityTiers?: CockpitCapacityTiers;
+  capacityLayers?: CockpitCapacityLayers;
+  fixedCostModel?: FixedCostProjectionModel;
+  receivablesDrilldown?: CockpitDrilldown;
+  payablesDrilldown?: CockpitDrilldown;
   projectedFlow: MonthlyProjectedFlow[];
   composition?: CashFlowComposition;
   inflowsByOrigin?: InflowsByOrigin;
@@ -156,6 +265,7 @@ export interface CockpitOverviewResponse {
   alerts?: CockpitAlert[];
   balances?: FinancialAccountBalance[];
   activeBalances?: FinancialAccountBalance[];
+  accounts?: FinancialAccount[];
   settings?: FinancialCockpitSettings;
 }
 
@@ -184,11 +294,26 @@ export interface SimulationResult {
 }
 
 export interface CreateAccountBalanceInput {
+  accountId?: string;
   name: string;
   balance: number;
   accountType?: string;
   referenceDate?: string;
   notes?: string;
+}
+
+export interface CreateFinancialAccountInput {
+  name: string;
+  type?: string;
+  displayOrder?: number;
+  active?: boolean;
+}
+
+export interface UpdateFinancialAccountInput {
+  name?: string;
+  type?: string;
+  displayOrder?: number;
+  active?: boolean;
 }
 
 export interface CreateManualReceivableInput {
@@ -234,6 +359,7 @@ export interface UpdateManualPayableInput {
 export interface UpdateCockpitSettingsInput {
   minimumReserve?: number;
   projectionHorizonMonths?: number;
+  fixedCostWindowMonths?: FixedCostWindowMonths;
   defaultFixedCostEstimate?: number;
 }
 
@@ -296,17 +422,86 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
+function normalizeFlowRow(f: any): MonthlyProjectedFlow {
+  const netFlow = Number(f.netFlow ?? f.netCashFlow ?? 0);
+  const safeCap = Number(f.monthlySafeCapacity ?? f.safeInvestmentCapacity ?? 0);
+  const isNeg = Boolean(f.isNegativeBalance ?? f.isNegative ?? false);
+  const mKey = String(f.monthKey ?? f.month ?? "");
+  const automaticOutflows = Number(f.automaticOutflows || 0);
+  const manualOutflows = Number(f.manualOutflows || 0);
+  const estimatedOutflows = Number(f.estimatedOutflows || 0);
+  return {
+    month: String(f.month ?? mKey),
+    monthKey: mKey,
+    monthLabel: String(f.monthLabel ?? mKey),
+    initialBalance: Number(f.initialBalance || 0),
+    automaticInflows: Number(f.automaticInflows || 0),
+    manualInflows: Number(f.manualInflows || 0),
+    estimatedInflows: Number(f.estimatedInflows || 0),
+    overdueInflows:
+      f.overdueInflows !== undefined ? Number(f.overdueInflows) : undefined,
+    currentMonthInflows:
+      f.currentMonthInflows !== undefined
+        ? Number(f.currentMonthInflows)
+        : undefined,
+    totalInflows: Number(f.totalInflows || 0),
+    automaticOutflows,
+    manualOutflows,
+    knownOutflows:
+      f.knownOutflows !== undefined
+        ? Number(f.knownOutflows)
+        : automaticOutflows + manualOutflows,
+    knownFixedOperationalOutflows:
+      f.knownFixedOperationalOutflows !== undefined
+        ? Number(f.knownFixedOperationalOutflows)
+        : undefined,
+    estimatedFixedCostComplement:
+      f.estimatedFixedCostComplement !== undefined
+        ? Number(f.estimatedFixedCostComplement)
+        : estimatedOutflows,
+    totalProjectedFixedCost:
+      f.totalProjectedFixedCost !== undefined
+        ? Number(f.totalProjectedFixedCost)
+        : undefined,
+    estimatedOutflows,
+    overdueOutflows:
+      f.overdueOutflows !== undefined ? Number(f.overdueOutflows) : undefined,
+    currentMonthOutflows:
+      f.currentMonthOutflows !== undefined
+        ? Number(f.currentMonthOutflows)
+        : undefined,
+    totalOutflows: Number(f.totalOutflows || 0),
+    netFlow,
+    netCashFlow: netFlow,
+    finalBalance: Number(f.finalBalance || 0),
+    monthlySafeCapacity: safeCap,
+    safeInvestmentCapacity: safeCap,
+    isBelowReserve: Boolean(f.isBelowReserve),
+    isNegative: isNeg,
+    isNegativeBalance: isNeg,
+  };
+}
+
 export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   if (!raw || typeof raw !== "object") {
     throw new Error("Resposta inválida do Cockpit Financeiro.");
   }
 
   const minimumReserve = Number(
-    raw.minimumReserve ?? raw.settings?.minimumReserve ?? raw.kpis?.minimumReserve ?? 50000,
+    raw.minimumReserve ??
+      raw.settings?.minimumReserve ??
+      raw.kpis?.minimumReserve ??
+      50000,
   );
-  const availableCash = Number(raw.availableCash ?? raw.kpis?.availableCash ?? 0);
-  const totalReceivables = Number(raw.totalReceivables ?? raw.kpis?.totalReceivables ?? 0);
-  const totalPayables = Number(raw.totalPayables ?? raw.kpis?.totalPayables ?? 0);
+  const availableCash = Number(
+    raw.availableCash ?? raw.kpis?.availableCash ?? 0,
+  );
+  const totalReceivables = Number(
+    raw.totalReceivables ?? raw.kpis?.totalReceivables ?? 0,
+  );
+  const totalPayables = Number(
+    raw.totalPayables ?? raw.kpis?.totalPayables ?? 0,
+  );
   const projectedBalance30Days = Number(
     raw.projectedBalance30Days ?? raw.kpis?.projectedBalance30Days ?? 0,
   );
@@ -314,32 +509,120 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
     raw.minProjectedBalance ?? raw.kpis?.minProjectedBalance ?? 0,
   );
   const minProjectedBalanceMonth = String(
-    raw.minProjectedBalanceMonth ?? raw.kpis?.minProjectedBalanceMonth ?? raw.mostCriticalMonth ?? "",
+    raw.minProjectedBalanceMonth ??
+      raw.kpis?.minProjectedBalanceMonth ??
+      raw.mostCriticalMonth ??
+      "",
   );
   const safeInvestmentCapacity = Number(
-    raw.safeInvestmentCapacity ?? raw.kpis?.safeInvestmentCapacity ?? raw.capacityTiers?.safeCapacity ?? 0,
+    raw.safeInvestmentCapacity ??
+      raw.kpis?.safeInvestmentCapacity ??
+      raw.capacityTiers?.safeCapacity ??
+      0,
   );
   const moderateInvestmentCapacity = Number(
     raw.moderateInvestmentCapacity ?? raw.capacityTiers?.moderateCapacity ?? 0,
   );
   const theoreticalMaxCapacity = Number(
-    raw.theoreticalMaxCapacity ?? raw.capacityTiers?.theoreticalMaxCapacity ?? 0,
+    raw.theoreticalMaxCapacity ??
+      raw.capacityTiers?.theoreticalMaxCapacity ??
+      0,
   );
 
   const kpis: CockpitKpis = {
     availableCash,
     totalReceivables,
+    automaticReceivables:
+      raw.kpis?.automaticReceivables !== undefined
+        ? Number(raw.kpis.automaticReceivables)
+        : raw.automaticReceivables !== undefined
+          ? Number(raw.automaticReceivables)
+          : undefined,
+    manualReceivables:
+      raw.kpis?.manualReceivables !== undefined
+        ? Number(raw.kpis.manualReceivables)
+        : raw.manualReceivables !== undefined
+          ? Number(raw.manualReceivables)
+          : undefined,
+    overdueReceivables:
+      raw.kpis?.overdueReceivables !== undefined
+        ? Number(raw.kpis.overdueReceivables)
+        : raw.receivablesDrilldown?.overdueAmount !== undefined
+          ? Number(raw.receivablesDrilldown.overdueAmount)
+          : undefined,
+    overdueReceivablesCount:
+      raw.kpis?.overdueReceivablesCount !== undefined
+        ? Number(raw.kpis.overdueReceivablesCount)
+        : raw.receivablesDrilldown?.overdueCount !== undefined
+          ? Number(raw.receivablesDrilldown.overdueCount)
+          : undefined,
+    currentMonthReceivables:
+      raw.kpis?.currentMonthReceivables !== undefined
+        ? Number(raw.kpis.currentMonthReceivables)
+        : raw.receivablesDrilldown?.currentMonthAmount !== undefined
+          ? Number(raw.receivablesDrilldown.currentMonthAmount)
+          : undefined,
+    futureReceivables:
+      raw.kpis?.futureReceivables !== undefined
+        ? Number(raw.kpis.futureReceivables)
+        : raw.receivablesDrilldown?.futureMonthsAmount !== undefined
+          ? Number(raw.receivablesDrilldown.futureMonthsAmount)
+          : undefined,
     totalPayables,
+    automaticPayables:
+      raw.kpis?.automaticPayables !== undefined
+        ? Number(raw.kpis.automaticPayables)
+        : raw.automaticPayables !== undefined
+          ? Number(raw.automaticPayables)
+          : undefined,
+    manualPayables:
+      raw.kpis?.manualPayables !== undefined
+        ? Number(raw.kpis.manualPayables)
+        : raw.manualPayables !== undefined
+          ? Number(raw.manualPayables)
+          : undefined,
+    overduePayables:
+      raw.kpis?.overduePayables !== undefined
+        ? Number(raw.kpis.overduePayables)
+        : raw.payablesDrilldown?.overdueAmount !== undefined
+          ? Number(raw.payablesDrilldown.overdueAmount)
+          : undefined,
+    overduePayablesCount:
+      raw.kpis?.overduePayablesCount !== undefined
+        ? Number(raw.kpis.overduePayablesCount)
+        : raw.payablesDrilldown?.overdueCount !== undefined
+          ? Number(raw.payablesDrilldown.overdueCount)
+          : undefined,
+    currentMonthPayables:
+      raw.kpis?.currentMonthPayables !== undefined
+        ? Number(raw.kpis.currentMonthPayables)
+        : raw.payablesDrilldown?.currentMonthAmount !== undefined
+          ? Number(raw.payablesDrilldown.currentMonthAmount)
+          : undefined,
+    futurePayables:
+      raw.kpis?.futurePayables !== undefined
+        ? Number(raw.kpis.futurePayables)
+        : raw.payablesDrilldown?.futureMonthsAmount !== undefined
+          ? Number(raw.payablesDrilldown.futureMonthsAmount)
+          : undefined,
+    totalEstimatedFixedComplements:
+      raw.kpis?.totalEstimatedFixedComplements !== undefined
+        ? Number(raw.kpis.totalEstimatedFixedComplements)
+        : undefined,
     projectedBalance30Days,
     minProjectedBalance,
     minProjectedBalanceMonth,
     minimumReserve,
     safeInvestmentCapacity,
     highestPressureMonth: String(
-      raw.kpis?.highestPressureMonth ?? raw.mostCriticalMonth ?? minProjectedBalanceMonth,
+      raw.kpis?.highestPressureMonth ??
+        raw.mostCriticalMonth ??
+        minProjectedBalanceMonth,
     ),
     highestPressureMonthNetFlow: Number(
-      raw.kpis?.highestPressureMonthNetFlow ?? raw.mostCriticalMonthBalance ?? minProjectedBalance,
+      raw.kpis?.highestPressureMonthNetFlow ??
+        raw.mostCriticalMonthBalance ??
+        minProjectedBalance,
     ),
   };
 
@@ -352,10 +635,10 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   const rawInflows = raw.inflowsByOrigin ?? raw.composition?.inflowsByOrigin ?? {};
   const inflowsTotal = Number(
     rawInflows.total ??
-    (Number(rawInflows.tagplus || 0) +
-      Number(rawInflows.card || 0) +
-      Number(rawInflows.manual || 0) +
-      Number(rawInflows.other || 0)),
+      Number(rawInflows.tagplus || 0) +
+        Number(rawInflows.card || 0) +
+        Number(rawInflows.manual || 0) +
+        Number(rawInflows.other || 0),
   );
   const inflowsByOrigin: InflowsByOrigin = {
     tagplus: Number(rawInflows.tagplus || 0),
@@ -368,11 +651,11 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   const rawOutflows = raw.outflowsByCategory ?? raw.composition?.outflowsByCategory ?? {};
   const outflowsTotal = Number(
     rawOutflows.total ??
-    (Number(rawOutflows.suppliers || 0) +
-      Number(rawOutflows.fixedCosts || 0) +
-      Number(rawOutflows.taxes || 0) +
-      Number(rawOutflows.loans || 0) +
-      Number(rawOutflows.other || 0)),
+      Number(rawOutflows.suppliers || 0) +
+        Number(rawOutflows.fixedCosts || 0) +
+        Number(rawOutflows.taxes || 0) +
+        Number(rawOutflows.loans || 0) +
+        Number(rawOutflows.other || 0),
   );
   const outflowsByCategory: OutflowsByCategory = {
     suppliers: Number(rawOutflows.suppliers || 0),
@@ -389,34 +672,7 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   };
 
   const rawFlow = Array.isArray(raw.projectedFlow) ? raw.projectedFlow : [];
-  const projectedFlow: MonthlyProjectedFlow[] = rawFlow.map((f: any) => {
-    const netFlow = Number(f.netFlow ?? f.netCashFlow ?? 0);
-    const safeCap = Number(f.monthlySafeCapacity ?? f.safeInvestmentCapacity ?? 0);
-    const isNeg = Boolean(f.isNegativeBalance ?? f.isNegative ?? false);
-    const mKey = String(f.monthKey ?? f.month ?? "");
-    return {
-      month: String(f.month ?? mKey),
-      monthKey: mKey,
-      monthLabel: String(f.monthLabel ?? mKey),
-      initialBalance: Number(f.initialBalance || 0),
-      automaticInflows: Number(f.automaticInflows || 0),
-      manualInflows: Number(f.manualInflows || 0),
-      estimatedInflows: Number(f.estimatedInflows || 0),
-      totalInflows: Number(f.totalInflows || 0),
-      automaticOutflows: Number(f.automaticOutflows || 0),
-      manualOutflows: Number(f.manualOutflows || 0),
-      estimatedOutflows: Number(f.estimatedOutflows || 0),
-      totalOutflows: Number(f.totalOutflows || 0),
-      netFlow,
-      netCashFlow: netFlow,
-      finalBalance: Number(f.finalBalance || 0),
-      monthlySafeCapacity: safeCap,
-      safeInvestmentCapacity: safeCap,
-      isBelowReserve: Boolean(f.isBelowReserve),
-      isNegative: isNeg,
-      isNegativeBalance: isNeg,
-    };
-  });
+  const projectedFlow: MonthlyProjectedFlow[] = rawFlow.map(normalizeFlowRow);
 
   const rawAlerts = Array.isArray(raw.alerts) ? raw.alerts : [];
   const alerts: CockpitAlert[] = rawAlerts.map((a: any, idx: number) => {
@@ -427,17 +683,24 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
       severity: sev,
       title: String(
         a.title ||
-        (sev === "DANGER"
-          ? "Alerta Crítico"
-          : sev === "WARNING"
-            ? "Atenção"
-            : "Informativo"),
+          (sev === "DANGER"
+            ? "Alerta Crítico"
+            : sev === "WARNING"
+              ? "Atenção"
+              : "Informativo"),
       ),
       message: String(a.message || ""),
       month: a.month ? String(a.month) : undefined,
-      monthKey: a.monthKey || a.month ? String(a.monthKey || a.month) : undefined,
+      monthKey:
+        a.monthKey || a.month ? String(a.monthKey || a.month) : undefined,
     };
   });
+
+  const fixedWindow: FixedCostWindowMonths =
+    raw.settings?.fixedCostWindowMonths === 6 ||
+    raw.fixedCostModel?.windowMonths === 6
+      ? 6
+      : 3;
 
   const settings: FinancialCockpitSettings = {
     id: String(raw.settings?.id || "default"),
@@ -445,6 +708,7 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
     projectionHorizonMonths: Number(
       raw.settings?.projectionHorizonMonths ?? raw.horizonMonths ?? 6,
     ),
+    fixedCostWindowMonths: fixedWindow,
     defaultFixedCostEstimate: Number(raw.settings?.defaultFixedCostEstimate ?? 0),
     createdAt: String(raw.settings?.createdAt || ""),
     updatedAt: String(raw.settings?.updatedAt || ""),
@@ -453,8 +717,12 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
   const lastManualUpdate = raw.lastManualUpdate ?? raw.lastManualUpdateAt ?? null;
 
   return {
-    referenceDate: String(raw.referenceDate || new Date().toISOString().slice(0, 10)),
-    horizonMonths: Number(raw.horizonMonths || settings.projectionHorizonMonths || 6),
+    referenceDate: String(
+      raw.referenceDate || new Date().toISOString().slice(0, 10),
+    ),
+    horizonMonths: Number(
+      raw.horizonMonths || settings.projectionHorizonMonths || 6,
+    ),
     availableCash,
     totalReceivables,
     totalPayables,
@@ -471,21 +739,34 @@ export function normalizeCockpitOverview(raw: any): CockpitOverviewResponse {
     lastManualUpdateAt: lastManualUpdate,
     kpis,
     capacityTiers,
+    capacityLayers: raw.capacityLayers ?? undefined,
+    fixedCostModel: raw.fixedCostModel ?? undefined,
+    receivablesDrilldown: raw.receivablesDrilldown ?? undefined,
+    payablesDrilldown: raw.payablesDrilldown ?? undefined,
     composition,
     inflowsByOrigin,
     outflowsByCategory,
     projectedFlow,
     alerts,
-    balances: Array.isArray(raw.balances) ? raw.balances : (raw.activeBalances || []),
-    activeBalances: Array.isArray(raw.activeBalances) ? raw.activeBalances : (raw.balances || []),
+    balances: Array.isArray(raw.balances)
+      ? raw.balances
+      : raw.activeBalances || [],
+    activeBalances: Array.isArray(raw.activeBalances)
+      ? raw.activeBalances
+      : raw.balances || [],
+    accounts: Array.isArray(raw.accounts) ? raw.accounts : undefined,
     settings,
   };
 }
 
 export async function fetchCockpitOverview(
   horizonMonths?: number,
+  fixedCostWindowMonths?: FixedCostWindowMonths,
 ): Promise<CockpitOverviewResponse> {
-  const url = buildCockpitUrl("/financial/cockpit/overview", { horizonMonths });
+  const url = buildCockpitUrl("/financial/cockpit/overview", {
+    horizonMonths,
+    fixedCostWindowMonths,
+  });
   const raw = await requestJson<any>(
     url,
     { method: "GET" },
@@ -497,13 +778,14 @@ export async function fetchCockpitOverview(
 export async function simulateCockpitInvestment(
   input: SimulationInput,
   horizonMonths?: number,
+  fixedCostWindowMonths?: FixedCostWindowMonths,
 ): Promise<SimulationResult> {
   const url = buildCockpitUrl("/financial/cockpit/simulate");
   const raw = await requestJson<any>(
     url,
     {
       method: "POST",
-      body: JSON.stringify({ ...input, horizonMonths }),
+      body: JSON.stringify({ ...input, horizonMonths, fixedCostWindowMonths }),
     },
     "Erro ao simular investimento financeiro",
   );
@@ -514,37 +796,14 @@ export async function simulateCockpitInvestment(
       ? raw.newProjectedFlow
       : [];
 
-  const recalculatedFlow: MonthlyProjectedFlow[] = rawFlow.map((f: any) => {
-    const netFlow = Number(f.netFlow ?? f.netCashFlow ?? 0);
-    const safeCap = Number(f.monthlySafeCapacity ?? f.safeInvestmentCapacity ?? 0);
-    const isNeg = Boolean(f.isNegativeBalance ?? f.isNegative ?? false);
-    const mKey = String(f.monthKey ?? f.month ?? "");
-    return {
-      month: String(f.month ?? mKey),
-      monthKey: mKey,
-      monthLabel: String(f.monthLabel ?? mKey),
-      initialBalance: Number(f.initialBalance || 0),
-      automaticInflows: Number(f.automaticInflows || 0),
-      manualInflows: Number(f.manualInflows || 0),
-      estimatedInflows: Number(f.estimatedInflows || 0),
-      totalInflows: Number(f.totalInflows || 0),
-      automaticOutflows: Number(f.automaticOutflows || 0),
-      manualOutflows: Number(f.manualOutflows || 0),
-      estimatedOutflows: Number(f.estimatedOutflows || 0),
-      totalOutflows: Number(f.totalOutflows || 0),
-      netFlow,
-      netCashFlow: netFlow,
-      finalBalance: Number(f.finalBalance || 0),
-      monthlySafeCapacity: safeCap,
-      safeInvestmentCapacity: safeCap,
-      isBelowReserve: Boolean(f.isBelowReserve),
-      isNegative: isNeg,
-      isNegativeBalance: isNeg,
-    };
-  });
+  const recalculatedFlow: MonthlyProjectedFlow[] = rawFlow.map(normalizeFlowRow);
 
-  const curSafe = Number(raw.currentSafeInvestmentCapacity ?? raw.currentSafeCapacity ?? 0);
-  const newSafe = Number(raw.newSafeInvestmentCapacity ?? raw.newSafeCapacity ?? 0);
+  const curSafe = Number(
+    raw.currentSafeInvestmentCapacity ?? raw.currentSafeCapacity ?? 0,
+  );
+  const newSafe = Number(
+    raw.newSafeInvestmentCapacity ?? raw.newSafeCapacity ?? 0,
+  );
 
   return {
     input: raw.input || input,
@@ -563,6 +822,48 @@ export async function simulateCockpitInvestment(
     newProjectedFlow: recalculatedFlow,
     recalculatedFlow,
   };
+}
+
+export async function fetchFinancialAccounts(
+  includeInactive = false,
+): Promise<FinancialAccount[]> {
+  const url = buildCockpitUrl("/financial/cockpit/accounts", {
+    includeInactive: includeInactive ? "true" : undefined,
+  });
+  return requestJson<FinancialAccount[]>(
+    url,
+    { method: "GET" },
+    "Erro ao consultar contas financeiras",
+  );
+}
+
+export async function createFinancialAccount(
+  data: CreateFinancialAccountInput,
+): Promise<FinancialAccount> {
+  const url = buildCockpitUrl("/financial/cockpit/accounts");
+  return requestJson<FinancialAccount>(
+    url,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    },
+    "Erro ao criar conta financeira",
+  );
+}
+
+export async function updateFinancialAccount(
+  id: string,
+  data: UpdateFinancialAccountInput,
+): Promise<FinancialAccount> {
+  const url = buildCockpitUrl(`/financial/cockpit/accounts/${id}`);
+  return requestJson<FinancialAccount>(
+    url,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    },
+    "Erro ao atualizar conta financeira",
+  );
 }
 
 export async function fetchAccountBalances(): Promise<FinancialAccountBalance[]> {

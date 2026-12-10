@@ -105,16 +105,17 @@ export function CockpitInvestmentCapacityTab({
           <HelpCircle size={22} className="tp-text-blue" />
         </div>
         <div className="tp-info-text">
-          <h4 className="tp-info-title">Conceito de Capacidade de Investimento Segura</h4>
+          <h4 className="tp-info-title">Limite Seguro pelo Fluxo Projetado (Fase 1)</h4>
           <p>
-            <strong>Capacidade de investimento segura</strong> é o valor máximo que pode
+            <strong>Limite seguro pelo fluxo projetado</strong> é o valor máximo que pode
             sair do caixa sem que o menor saldo projetado fique abaixo da reserva mínima
-            definida no horizonte analisado.
+            definida no horizonte analisado (<code>MAX(Menor Saldo − Reserva Mínima, 0)</code>).
           </p>
           <p className="tp-info-subtext">
-            Recebimentos e pagamentos são considerados rigorosamente conforme suas datas
-            previstas de liquidação e vencimento, evitando ilusões de liquidez de curto
-            prazo.
+            Considera apenas caixa disponível, parcelas em aberto da operação corrente e o
+            complemento automático de custos fixos — sem presumir vendas futuras ainda não
+            realizadas. Serve como referência prudencial de liquidez, não como recomendação
+            final absoluta de alocação.
           </p>
         </div>
       </div>
@@ -128,9 +129,9 @@ export function CockpitInvestmentCapacityTab({
           <div className="tp-tier-header">
             <div className="tp-tier-title-wrap">
               <ShieldCheck size={20} className="tp-text-emerald" />
-              <h3 className="tp-tier-title">Capacidade Segura</h3>
+              <h3 className="tp-tier-title">Limite Seguro (Fluxo Projetado)</h3>
             </div>
-            <span className="tp-badge tp-badge-success">RECOMENDADA</span>
+            <span className="tp-badge tp-badge-success">FLUXO PROJETADO</span>
           </div>
 
           <div className="tp-tier-value tp-text-emerald">

@@ -1,35 +1,54 @@
 import type {
   CockpitOverviewDto,
   CreateAccountBalanceInput,
+  CreateFinancialAccountInput,
   CreateManualPayableInput,
   CreateManualReceivableInput,
   FinancialAccountBalanceDto,
+  FinancialAccountDto,
   FinancialCockpitSettingsDto,
+  FixedCostWindowMonths,
   ManualPayableDto,
   ManualReceivableDto,
   SimulationInput,
   SimulationResultDto,
   UpdateCockpitSettingsInput,
+  UpdateFinancialAccountInput,
   UpdateManualPayableInput,
   UpdateManualReceivableInput,
 } from "./cockpit-types.js";
 import type { CockpitRepository } from "./cockpit-repository.js";
 import {
+  buildDrilldown,
   calculateCompositions,
+  calculateHistoricalFixedCostAverages,
   calculateInvestmentCapacities,
   calculateProjectedBalance30Days,
   calculateProjectedFlow,
   generateDeterministicAlerts,
   generateHorizonMonths,
+  isManualPayableFixedOperational,
   simulateInvestment,
+  type FlowItem,
 } from "./cockpit-calculator.js";
 
 export interface CockpitService {
-  getOverview(horizonMonths?: number): Promise<CockpitOverviewDto>;
+  getOverview(
+    horizonMonths?: number,
+    fixedCostWindowMonths?: FixedCostWindowMonths,
+  ): Promise<CockpitOverviewDto>;
   simulate(
     input: SimulationInput,
     horizonMonths?: number,
+    fixedCostWindowMonths?: FixedCostWindowMonths,
   ): Promise<SimulationResultDto>;
+
+  getAccounts(includeInactive?: boolean): Promise<FinancialAccountDto[]>;
+  createAccount(input: CreateFinancialAccountInput): Promise<FinancialAccountDto>;
+  updateAccount(
+    id: string,
+    input: UpdateFinancialAccountInput,
+  ): Promise<FinancialAccountDto>;
 
   getAccountBalances(): Promise<FinancialAccountBalanceDto[]>;
   getAccountBalancesHistory(): Promise<FinancialAccountBalanceDto[]>;
@@ -63,44 +82,98 @@ export interface CockpitService {
   ): Promise<FinancialCockpitSettingsDto>;
 }
 
+function mapManualReceivableToFlow(r: ManualReceivableDto): FlowItem {
+  return {
+    id: r.id,
+    amount: r.amount,
+    dueDate: r.dueDate,
+    source: r.source,
+    description: r.description,
+    entityName: r.description,
+    confidence: r.confidence,
+  };
+}
+
+function mapManualPayableToFlow(p: ManualPayableDto): FlowItem {
+  return {
+    id: p.id,
+    amount: p.amount,
+    dueDate: p.dueDate,
+    source: "MANUAL",
+    category: p.category,
+    categoryLabel: p.category,
+    description: p.description,
+    entityName: p.description,
+    confidence: p.confidence,
+    isFixedOperational: isManualPayableFixedOperational(p.category, p.description),
+  };
+}
+
 export function createCockpitService(
   repository: CockpitRepository,
 ): CockpitService {
   return {
-    async getOverview(horizonMonths?: number): Promise<CockpitOverviewDto> {
+    async getOverview(
+      horizonMonths?: number,
+      fixedCostWindowMonths?: FixedCostWindowMonths,
+    ): Promise<CockpitOverviewDto> {
       const settings = await repository.getSettings();
       const horizon = horizonMonths ?? settings.projectionHorizonMonths ?? 6;
+      const fixedWindow: FixedCostWindowMonths =
+        fixedCostWindowMonths === 6
+          ? 6
+          : fixedCostWindowMonths === 3
+            ? 3
+            : settings.fixedCostWindowMonths === 6
+              ? 6
+              : 3;
 
       const activeBalances = await repository.getLatestAccountBalances();
+      const accounts = repository.getAccounts
+        ? await repository.getAccounts(false)
+        : undefined;
       const availableCash = round2(
         activeBalances.reduce((sum, b) => sum + b.balance, 0),
       );
 
-      // Current reference date (today YYYY-MM-DD)
+      // Current reference date (today YYYY-MM-DD in America/Sao_Paulo civil date)
       const now = new Date();
-      const refDateStr = now.toISOString().slice(0, 10);
+      const refDateStr = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
+      const currentMonthKey = refDateStr.slice(0, 7);
 
       // Generate horizon months to find end limit
       const months = generateHorizonMonths(refDateStr, horizon);
       const lastMonth = months[months.length - 1];
       const endDate = `${lastMonth}-31`; // cover through end of last month
 
-      // Fetch open automatic and manual records
+      // Fetch open automatic (TAGPLUS_CURRENT only), manual records, and historical fixed costs
       const [
         autoRecs,
         allManualRecs,
         autoPays,
         allManualPays,
+        historicalFixedItems,
       ] = await Promise.all([
         repository.getAutomaticReceivables(endDate),
         repository.getManualReceivables("OPEN"),
         repository.getAutomaticPayables(endDate),
         repository.getManualPayables("OPEN"),
+        repository.getHistoricalFixedCostItems
+          ? repository.getHistoricalFixedCostItems(currentMonthKey)
+          : Promise.resolve([]),
       ]);
 
       // Filter manual items within horizon
-      const manualRecs = allManualRecs.filter((r) => r.dueDate <= endDate);
-      const manualPays = allManualPays.filter((p) => p.dueDate <= endDate);
+      const manualRecsDto = allManualRecs.filter((r) => r.dueDate <= endDate);
+      const manualPaysDto = allManualPays.filter((p) => p.dueDate <= endDate);
+
+      const manualRecs = manualRecsDto.map(mapManualReceivableToFlow);
+      const manualPays = manualPaysDto.map(mapManualPayableToFlow);
 
       const totalAutoRecs = round2(
         autoRecs.reduce((sum, r) => sum + r.amount, 0),
@@ -118,7 +191,26 @@ export function createCockpitService(
       );
       const totalPayables = round2(totalAutoPays + totalManualPays);
 
-      // Calculate projected flow
+      // Automatic recurring fixed-cost model (3M & 6M from complete comparable history)
+      const fixedCostModel = calculateHistoricalFixedCostAverages(
+        historicalFixedItems,
+        currentMonthKey,
+        fixedWindow,
+      );
+
+      // Build explicit drilldowns (Vencidos / Mês atual / Próximos meses)
+      const receivablesDrilldown = buildDrilldown(
+        [...autoRecs, ...manualRecs],
+        refDateStr,
+        "RECEIVABLES",
+      );
+      const payablesDrilldown = buildDrilldown(
+        [...autoPays, ...manualPays],
+        refDateStr,
+        "PAYABLES",
+      );
+
+      // Calculate projected flow with complementary fixed-cost projection (zero double counting)
       const projectedFlow = calculateProjectedFlow({
         availableCash,
         horizonMonths: horizon,
@@ -128,8 +220,20 @@ export function createCockpitService(
         automaticPayables: autoPays,
         manualPayables: manualPays,
         defaultFixedCostEstimate: settings.defaultFixedCostEstimate,
+        recentFixedCostAverage:
+          fixedCostModel.activeAverage > 0
+            ? fixedCostModel.activeAverage
+            : undefined,
+        paidFixedCurrentMonth: fixedCostModel.paidFixedCurrentMonth,
         minimumReserve: settings.minimumReserve,
       });
+
+      const totalEstimatedFixedComplements = round2(
+        projectedFlow.reduce(
+          (sum, f) => sum + (f.estimatedFixedCostComplement ?? f.estimatedOutflows ?? 0),
+          0,
+        ),
+      );
 
       // Find min projected balance and most critical month
       let minBalance = projectedFlow[0]?.finalBalance ?? availableCash;
@@ -142,7 +246,7 @@ export function createCockpitService(
       }
       minBalance = round2(minBalance);
 
-      // Investment capacities
+      // Investment capacities (Phase 1 + architectural layers)
       const capacities = calculateInvestmentCapacities(
         minBalance,
         settings.minimumReserve,
@@ -227,8 +331,8 @@ export function createCockpitService(
           a.type === "DANGER"
             ? "Alerta Crítico"
             : a.type === "WARNING"
-            ? "Atenção"
-            : "Informativo",
+              ? "Atenção"
+              : "Informativo",
         monthKey: a.month,
       }));
 
@@ -237,9 +341,18 @@ export function createCockpitService(
         totalReceivables,
         automaticReceivables: totalAutoRecs,
         manualReceivables: totalManualRecs,
+        overdueReceivables: receivablesDrilldown.overdueAmount,
+        overdueReceivablesCount: receivablesDrilldown.overdueCount,
+        currentMonthReceivables: receivablesDrilldown.currentMonthAmount,
+        futureReceivables: receivablesDrilldown.futureMonthsAmount,
         totalPayables,
         automaticPayables: totalAutoPays,
         manualPayables: totalManualPays,
+        overduePayables: payablesDrilldown.overdueAmount,
+        overduePayablesCount: payablesDrilldown.overdueCount,
+        currentMonthPayables: payablesDrilldown.currentMonthAmount,
+        futurePayables: payablesDrilldown.futureMonthsAmount,
+        totalEstimatedFixedComplements,
         projectedBalance30Days,
         minProjectedBalance: minBalance,
         minProjectedBalanceMonth: minMonth,
@@ -261,6 +374,8 @@ export function createCockpitService(
       };
 
       return {
+        referenceDate: refDateStr,
+        horizonMonths: horizon,
         availableCash,
         totalReceivables,
         automaticReceivables: totalAutoRecs,
@@ -281,22 +396,39 @@ export function createCockpitService(
         lastManualUpdateAt: lastManualUpdate,
         kpis,
         capacityTiers,
+        capacityLayers: capacities.layers,
+        fixedCostModel,
+        receivablesDrilldown,
+        payablesDrilldown,
         composition,
         inflowsByOrigin: inflowsWithTotal,
         outflowsByCategory: outflowsWithTotal,
         alerts: mappedAlerts,
         projectedFlow: mappedFlow,
-        settings,
+        settings: {
+          ...settings,
+          fixedCostWindowMonths: fixedWindow,
+        },
         activeBalances,
+        ...(accounts ? { accounts } : {}),
       };
     },
 
     async simulate(
       input: SimulationInput,
       horizonMonths?: number,
+      fixedCostWindowMonths?: FixedCostWindowMonths,
     ): Promise<SimulationResultDto> {
       const settings = await repository.getSettings();
       const horizon = horizonMonths ?? settings.projectionHorizonMonths ?? 6;
+      const fixedWindow: FixedCostWindowMonths =
+        fixedCostWindowMonths === 6
+          ? 6
+          : fixedCostWindowMonths === 3
+            ? 3
+            : settings.fixedCostWindowMonths === 6
+              ? 6
+              : 3;
 
       const activeBalances = await repository.getLatestAccountBalances();
       const availableCash = round2(
@@ -304,21 +436,46 @@ export function createCockpitService(
       );
 
       const now = new Date();
-      const refDateStr = now.toISOString().slice(0, 10);
+      const refDateStr = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
+      const currentMonthKey = refDateStr.slice(0, 7);
+
       const months = generateHorizonMonths(refDateStr, horizon);
       const lastMonth = months[months.length - 1];
       const endDate = `${lastMonth}-31`;
 
-      const [autoRecs, allManualRecs, autoPays, allManualPays] =
-        await Promise.all([
-          repository.getAutomaticReceivables(endDate),
-          repository.getManualReceivables("OPEN"),
-          repository.getAutomaticPayables(endDate),
-          repository.getManualPayables("OPEN"),
-        ]);
+      const [
+        autoRecs,
+        allManualRecs,
+        autoPays,
+        allManualPays,
+        historicalFixedItems,
+      ] = await Promise.all([
+        repository.getAutomaticReceivables(endDate),
+        repository.getManualReceivables("OPEN"),
+        repository.getAutomaticPayables(endDate),
+        repository.getManualPayables("OPEN"),
+        repository.getHistoricalFixedCostItems
+          ? repository.getHistoricalFixedCostItems(currentMonthKey)
+          : Promise.resolve([]),
+      ]);
 
-      const manualRecs = allManualRecs.filter((r) => r.dueDate <= endDate);
-      const manualPays = allManualPays.filter((p) => p.dueDate <= endDate);
+      const manualRecs = allManualRecs
+        .filter((r) => r.dueDate <= endDate)
+        .map(mapManualReceivableToFlow);
+      const manualPays = allManualPays
+        .filter((p) => p.dueDate <= endDate)
+        .map(mapManualPayableToFlow);
+
+      const fixedCostModel = calculateHistoricalFixedCostAverages(
+        historicalFixedItems,
+        currentMonthKey,
+        fixedWindow,
+      );
 
       return simulateInvestment(
         {
@@ -330,10 +487,39 @@ export function createCockpitService(
           automaticPayables: autoPays,
           manualPayables: manualPays,
           defaultFixedCostEstimate: settings.defaultFixedCostEstimate,
+          recentFixedCostAverage:
+            fixedCostModel.activeAverage > 0
+              ? fixedCostModel.activeAverage
+              : undefined,
+          paidFixedCurrentMonth: fixedCostModel.paidFixedCurrentMonth,
           minimumReserve: settings.minimumReserve,
         },
         input,
       );
+    },
+
+    async getAccounts(includeInactive = false): Promise<FinancialAccountDto[]> {
+      if (!repository.getAccounts) return [];
+      return repository.getAccounts(includeInactive);
+    },
+
+    async createAccount(
+      input: CreateFinancialAccountInput,
+    ): Promise<FinancialAccountDto> {
+      if (!repository.createAccount) {
+        throw new Error("Repositório de contas não configurado");
+      }
+      return repository.createAccount(input);
+    },
+
+    async updateAccount(
+      id: string,
+      input: UpdateFinancialAccountInput,
+    ): Promise<FinancialAccountDto> {
+      if (!repository.updateAccount) {
+        throw new Error("Repositório de contas não configurado");
+      }
+      return repository.updateAccount(id, input);
     },
 
     async getAccountBalances(): Promise<FinancialAccountBalanceDto[]> {

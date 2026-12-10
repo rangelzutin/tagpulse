@@ -22,6 +22,7 @@ import {
 } from "recharts";
 import type {
   CockpitOverviewResponse,
+  FixedCostWindowMonths,
   InvestmentType,
   SimulationResult,
 } from "../../api/cockpit";
@@ -35,11 +36,13 @@ import {
 interface CockpitSimulatorTabProps {
   overview: CockpitOverviewResponse;
   horizonMonths: number;
+  fixedCostWindowMonths?: FixedCostWindowMonths;
 }
 
 export function CockpitSimulatorTab({
   overview,
   horizonMonths,
+  fixedCostWindowMonths = 3,
 }: CockpitSimulatorTabProps) {
   const minReserve = Number(
     overview?.minimumReserve ??
@@ -92,6 +95,7 @@ export function CockpitSimulatorTab({
           type,
         },
         horizonMonths,
+        fixedCostWindowMonths,
       );
       setSimulationResult(res);
     } catch (err: unknown) {
